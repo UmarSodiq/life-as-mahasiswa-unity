@@ -57,19 +57,17 @@ jobs:
             echo "No keystore secret set; building with debug signing."
           fi
 
-      - name: Acquire Unity Personal License if UNITY_LICENSE not set
+      - name: Check Unity License Secrets
         shell: bash
         env:
           UNITY_LICENSE_SECRET: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         run: |
-          if [ -n "$UNITY_LICENSE_SECRET" ]; then
-            echo "Using static UNITY_LICENSE secret."
-          elif [ -n "$UNITY_EMAIL" ] && [ -n "$UNITY_PASSWORD" ]; then
-            echo "Using UNITY_EMAIL & UNITY_PASSWORD for Unity license activation."
+          if [ -n "$UNITY_LICENSE_SECRET" ] && [ -n "$UNITY_EMAIL" ] && [ -n "$UNITY_PASSWORD" ]; then
+            echo "Unity Personal license & credentials secrets are configured."
           else
-            echo "::error::Harap isi Secret UNITY_LICENSE atau (UNITY_EMAIL + UNITY_PASSWORD) di GitHub Repository Settings -> Secrets and variables -> Actions."
+            echo "::error::Untuk Unity Personal di GitHub Actions, harap isi KETIGA Secrets: UNITY_LICENSE (isi teks C:\\ProgramData\\Unity\\Unity_lic.ulf dari Unity Hub ~150MB tanpa perlu instal Editor 18GB), UNITY_EMAIL, dan UNITY_PASSWORD — atau gunakan Unity Build Automation (cloud.unity.com)."
             exit 1
           fi
 
