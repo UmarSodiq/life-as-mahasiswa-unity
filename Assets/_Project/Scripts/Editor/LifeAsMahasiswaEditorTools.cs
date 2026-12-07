@@ -95,6 +95,13 @@ namespace LifeAsMahasiswa.Editor
                     Directory.CreateDirectory(dir);
                 }
 
+                // Clear stale Android PlayerDataCache before invoking BuildPlayer to prevent m_LockCount / unity_builtin_extra write errors
+                string playerDataCache = "Library/PlayerDataCache/Android";
+                if (Directory.Exists(playerDataCache))
+                {
+                    try { Directory.Delete(playerDataCache, true); } catch { }
+                }
+
                 BuildPlayerOptions opts = new BuildPlayerOptions
                 {
                     scenes = new string[] { ScenePath },
@@ -107,11 +114,13 @@ namespace LifeAsMahasiswa.Editor
                 if (report.summary.result != BuildResult.Succeeded)
                 {
                     LogReportErrors(report);
+                    WriteDiagnosticLine("BUILD PLAYER FAILED: " + report.summary.result + " (totalErrors=" + report.summary.totalErrors + ")");
                     Debug.LogError("[Life as Mahasiswa] Cloud CI build failed: " + report.summary.result);
                     EditorApplication.Exit(1);
                     return;
                 }
 
+                WriteDiagnosticLine("BUILD PLAYER SUCCEEDED: " + buildPath + " (" + (report.summary.totalSize / (1024f * 1024f)).ToString("0.0") + " MB)");
                 Debug.Log("[Life as Mahasiswa] Cloud CI build SUCCEEDED: " + buildPath + " (" + (report.summary.totalSize / (1024f * 1024f)).ToString("0.0") + " MB)");
                 EditorApplication.Exit(0);
             }
@@ -165,8 +174,6 @@ namespace LifeAsMahasiswa.Editor
 
             WriteDiagnosticLine("=== Life as Mahasiswa Model Baker Diagnostics ===");
             WriteDiagnosticLine("Unity: " + Application.unityVersion + " | Platform: " + EditorUserBuildSettings.activeBuildTarget);
-
-            PlayerSettings.colorSpace = ColorSpace.Linear;
 
             ConfigureSpritesInFolder("Assets/Resources/UI");
             ConfigureTexturesInFolder("Assets/Resources/Textures", TextureWrapMode.Repeat);
@@ -268,6 +275,7 @@ namespace LifeAsMahasiswa.Editor
 
                 GameObject instance = UnityEngine.Object.Instantiate(srcGo);
                 instance.name = Path.GetFileNameWithoutExtension(assetPath);
+                ClearHideFlagsRecursive(instance);
 
                 Renderer[] renderers = instance.GetComponentsInChildren<Renderer>(true);
                 totalRenderers += renderers.Length;
@@ -481,6 +489,22 @@ namespace LifeAsMahasiswa.Editor
             return mat;
         }
 
+        private static void ClearHideFlagsRecursive(GameObject go)
+        {
+            if (go == null) return;
+            go.hideFlags = HideFlags.None;
+            Component[] comps = go.GetComponents<Component>();
+            for (int i = 0; i < comps.Length; i++)
+            {
+                if (comps[i] != null) comps[i].hideFlags = HideFlags.None;
+            }
+            Transform t = go.transform;
+            for (int c = 0; c < t.childCount; c++)
+            {
+                ClearHideFlagsRecursive(t.GetChild(c).gameObject);
+            }
+        }
+
         private static string SanitizeFileName(string raw)
         {
             char[] invalid = Path.GetInvalidFileNameChars();
@@ -580,8 +604,7 @@ namespace LifeAsMahasiswa.Editor
                 "Unlit/Texture",
                 "Unlit/Color",
                 "Skybox/Procedural",
-                "Sprites/Default",
-                "GUI/Text Shader"
+                "Sprites/Default"
             };
 
             for (int i = 0; i < wantedShaders.Length; i++)
@@ -656,7 +679,9 @@ namespace LifeAsMahasiswa.Editor
                 {
                     if (step.messages[m].type == LogType.Error || step.messages[m].type == LogType.Exception)
                     {
-                        Debug.LogError("[BuildStep " + step.name + "] " + step.messages[m].content);
+                        string msg = "[BuildStep " + step.name + "] " + step.messages[m].content;
+                        Debug.LogError(msg);
+                        WriteDiagnosticLine(msg);
                     }
                 }
             }
@@ -693,7 +718,6 @@ namespace LifeAsMahasiswa.Editor
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.jogjaindie.lifeasmahasiswa");
             PlayerSettings.bundleVersion = "1.2.0";
             PlayerSettings.Android.bundleVersionCode = 3;
-            PlayerSettings.colorSpace = ColorSpace.Linear;
 
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
             PlayerSettings.allowedAutorotateToLandscapeLeft = true;

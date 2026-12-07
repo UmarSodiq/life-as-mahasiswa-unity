@@ -889,13 +889,13 @@ namespace LifeAsMahasiswa.World
 
         private void ApplyLightingValues(float h, WeatherType weather, Vector3 playerPos, Camera mainCam)
         {
-            // Calibrated for Linear PBR Color Space: rich, warm Jogja sunlight without clipping sidewalk/grass to white
+            // Calibrated for rich, warm Jogja sunlight in Unity Gamma space (never blows out sidewalk or grass to white)
             int skyHex = 0x76B8E6;
             int sunColorHex = 0xFFEED2;
-            int ambSkyHex = 0x5B88B0;
-            int ambEqHex = 0x857D72;
-            int ambGroundHex = 0x3A3128;
-            float sunInt = 0.98f;
+            int ambSkyHex = 0x4E7AA3;
+            int ambEqHex = 0x6F675D;
+            int ambGroundHex = 0x332B23;
+            float sunInt = 0.92f;
             float sunPitch = 46f;
             float nightFactor = 0f;
 
@@ -903,9 +903,9 @@ namespace LifeAsMahasiswa.World
             {
                 skyHex = 0xE6A778;
                 sunColorHex = 0xFFD4A3;
-                ambSkyHex = 0x806D78;
-                ambEqHex = 0x8C735C;
-                sunInt = 0.80f;
+                ambSkyHex = 0x6F5E69;
+                ambEqHex = 0x79634F;
+                sunInt = 0.76f;
                 sunPitch = 26f;
                 nightFactor = 0.25f;
             }
@@ -913,9 +913,9 @@ namespace LifeAsMahasiswa.World
             {
                 skyHex = weather == WeatherType.Hujan ? 0x627380 : (weather == WeatherType.Mendung ? 0x8094A4 : 0x76B8E6);
                 sunColorHex = weather == WeatherType.Cerah ? 0xFFF0D4 : 0xCFD8E3;
-                ambSkyHex = weather == WeatherType.Cerah ? 0x5886B0 : 0x5A6672;
-                ambEqHex = weather == WeatherType.Cerah ? 0x867E72 : 0x6B727A;
-                sunInt = weather == WeatherType.Cerah ? 1.02f : 0.72f;
+                ambSkyHex = weather == WeatherType.Cerah ? 0x4E7AA3 : 0x525E6A;
+                ambEqHex = weather == WeatherType.Cerah ? 0x726A60 : 0x5E656D;
+                sunInt = weather == WeatherType.Cerah ? 0.94f : 0.68f;
                 sunPitch = 50f;
                 nightFactor = 0f;
             }
