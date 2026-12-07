@@ -57,12 +57,12 @@ namespace LifeAsMahasiswa.UI
             RectTransform overlay = UiFactory.CreatePanel(_safeRoot, "Dim", new Color(0f, 0f, 0f, 0.55f));
             UiFactory.Stretch(overlay);
 
-            RectTransform phoneFrame = UiFactory.CreatePanel(overlay, "PhoneFrame", new Color(0.11f, 0.13f, 0.16f, 1f));
+            RectTransform phoneFrame = UiFactory.CreatePanel(overlay, "PhoneFrame", new Color(0.11f, 0.13f, 0.16f, 1f), true);
             phoneFrame.anchorMin = new Vector2(0.5f, 0.5f);
             phoneFrame.anchorMax = new Vector2(0.5f, 0.5f);
             phoneFrame.sizeDelta = new Vector2(760f, 940f);
 
-            RectTransform screen = UiFactory.CreatePanel(phoneFrame, "Screen", UiFactory.CreamBg);
+            RectTransform screen = UiFactory.CreatePanel(phoneFrame, "Screen", UiFactory.CreamBg, true);
             UiFactory.Stretch(screen, 14f);
             VerticalLayoutGroup svlg = screen.gameObject.AddComponent<VerticalLayoutGroup>();
             svlg.spacing = 0f;

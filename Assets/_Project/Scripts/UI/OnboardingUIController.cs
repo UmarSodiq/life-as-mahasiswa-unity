@@ -194,7 +194,7 @@ namespace LifeAsMahasiswa.UI
             RectTransform backdrop = UiFactory.CreatePanel(_safeRoot, "Backdrop", new Color(0.11f, 0.08f, 0.06f, 0.92f));
             UiFactory.Stretch(backdrop);
 
-            RectTransform window = UiFactory.CreatePanel(backdrop, "KosWindow", UiFactory.CreamBg);
+            RectTransform window = UiFactory.CreatePanel(backdrop, "KosWindow", UiFactory.CreamBg, true);
             window.anchorMin = new Vector2(0.06f, 0.06f);
             window.anchorMax = new Vector2(0.94f, 0.94f);
             window.offsetMin = Vector2.zero;

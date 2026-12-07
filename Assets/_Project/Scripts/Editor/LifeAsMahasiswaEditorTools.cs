@@ -1,5 +1,6 @@
 #if UNITY_EDITOR
 using System;
+using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
 using UnityEditor.Build;
@@ -18,6 +19,7 @@ namespace LifeAsMahasiswa.Editor
         [MenuItem("Life as Mahasiswa/1. Setup Main Scene & Android Settings")]
         public static void SetupMainSceneAndAndroid()
         {
+            ConfigureVisualAssetsForBuild();
             EnsureSceneAndSettings(true);
             AssetDatabase.Refresh();
             Debug.Log("[Life as Mahasiswa] Scene MainGame.unity & pengaturan Android (IL2CPP + ARM64 + AAB) siap! Tekan Play untuk mencoba.");
@@ -26,6 +28,7 @@ namespace LifeAsMahasiswa.Editor
         [MenuItem("Life as Mahasiswa/2. Build Android AAB (Play Store)")]
         public static void BuildAndroidAAB()
         {
+            ConfigureVisualAssetsForBuild();
             EnsureSceneAndSettings(true);
             RunAndroidBuild("Builds/Android/LifeAsMahasiswa.aab");
         }
@@ -33,6 +36,7 @@ namespace LifeAsMahasiswa.Editor
         [MenuItem("Life as Mahasiswa/3. Build Android APK (Test HP)")]
         public static void BuildAndroidAPK()
         {
+            ConfigureVisualAssetsForBuild();
             EnsureSceneAndSettings(false);
             RunAndroidBuild("Builds/Android/LifeAsMahasiswa.apk");
         }
@@ -42,6 +46,7 @@ namespace LifeAsMahasiswa.Editor
         /// </summary>
         public static void PreExportSetup()
         {
+            ConfigureVisualAssetsForBuild();
             EnsureSceneAndSettings(EditorUserBuildSettings.buildAppBundle);
             AssetDatabase.SaveAssets();
         }
@@ -69,6 +74,7 @@ namespace LifeAsMahasiswa.Editor
                     buildPath = Path.Combine(buildPath, file + (isAab ? ".aab" : ".apk"));
                 }
 
+                ConfigureVisualAssetsForBuild();
                 EnsureSceneAndSettings(isAab);
                 ConfigureKeystoreFromEnv();
                 AssetDatabase.SaveAssets();
@@ -109,6 +115,117 @@ namespace LifeAsMahasiswa.Editor
                 Debug.LogException(ex);
                 EditorApplication.Exit(1);
             }
+        }
+
+        private static void ConfigureVisualAssetsForBuild()
+        {
+            ConfigureSpritesInFolder("Assets/Resources/UI");
+            ConfigureTexturesInFolder("Assets/Resources/Textures", TextureWrapMode.Repeat);
+            ConfigureTexturesInFolder("Assets/Resources/Signs", TextureWrapMode.Clamp);
+            IncludeRuntimeShaders();
+            AssetDatabase.Refresh();
+        }
+
+        private static void ConfigureSpritesInFolder(string folder)
+        {
+            if (!Directory.Exists(folder)) return;
+            string[] guids = AssetDatabase.FindAssets("t:Texture2D", new string[] { folder });
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                TextureImporter imp = AssetImporter.GetAtPath(path) as TextureImporter;
+                if (imp == null) continue;
+
+                bool changed = false;
+                if (imp.textureType != TextureImporterType.Sprite)
+                {
+                    imp.textureType = TextureImporterType.Sprite;
+                    changed = true;
+                }
+                if (imp.spriteImportMode != SpriteImportMode.Single)
+                {
+                    imp.spriteImportMode = SpriteImportMode.Single;
+                    changed = true;
+                }
+
+                Vector4 targetBorder = path.Contains("ui_circle")
+                    ? Vector4.zero
+                    : (path.Contains("ui_pill") ? new Vector4(24f, 0f, 24f, 0f) : new Vector4(28f, 28f, 28f, 28f));
+
+                if (imp.spriteBorder != targetBorder)
+                {
+                    imp.spriteBorder = targetBorder;
+                    changed = true;
+                }
+
+                if (changed) imp.SaveAndReimport();
+            }
+        }
+
+        private static void ConfigureTexturesInFolder(string folder, TextureWrapMode wrap)
+        {
+            if (!Directory.Exists(folder)) return;
+            string[] guids = AssetDatabase.FindAssets("t:Texture2D", new string[] { folder });
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                TextureImporter imp = AssetImporter.GetAtPath(path) as TextureImporter;
+                if (imp == null) continue;
+
+                if (imp.wrapMode != wrap)
+                {
+                    imp.wrapMode = wrap;
+                    imp.SaveAndReimport();
+                }
+            }
+        }
+
+        private static void IncludeRuntimeShaders()
+        {
+            UnityEngine.Object[] gfxAssets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset");
+            if (gfxAssets == null || gfxAssets.Length == 0) return;
+
+            SerializedObject so = new SerializedObject(gfxAssets[0]);
+            SerializedProperty prop = so.FindProperty("m_AlwaysIncludedShaders");
+            if (prop == null || !prop.isArray) return;
+
+            HashSet<Shader> existing = new HashSet<Shader>();
+            for (int i = 0; i < prop.arraySize; i++)
+            {
+                Shader s = prop.GetArrayElementAtIndex(i).objectReferenceValue as Shader;
+                if (s != null) existing.Add(s);
+            }
+
+            string[] wantedShaders =
+            {
+                "Standard",
+                "Unlit/Texture",
+                "Unlit/Color",
+                "Skybox/Procedural",
+                "Sprites/Default",
+                "glTF/PbrMetallicRoughness",
+                "glTF/PbrSpecularGlossiness",
+                "glTF/Unlit",
+                "Shader Graphs/glTF-pbrMetallicRoughness",
+                "Shader Graphs/glTF-unlit",
+                "Universal Render Pipeline/Lit",
+                "Universal Render Pipeline/Unlit"
+            };
+
+            for (int i = 0; i < wantedShaders.Length; i++)
+            {
+                Shader s = Shader.Find(wantedShaders[i]);
+                if (s != null && !existing.Contains(s))
+                {
+                    int idx = prop.arraySize;
+                    prop.InsertArrayElementAtIndex(idx);
+                    prop.GetArrayElementAtIndex(idx).objectReferenceValue = s;
+                    existing.Add(s);
+                }
+            }
+
+            so.ApplyModifiedProperties();
+            AssetDatabase.SaveAssets();
         }
 
         private static void LogReportErrors(BuildReport report)
@@ -157,8 +274,8 @@ namespace LifeAsMahasiswa.Editor
             PlayerSettings.companyName = "JogjaIndieStudio";
             PlayerSettings.productName = "Life as Mahasiswa";
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.jogjaindie.lifeasmahasiswa");
-            PlayerSettings.bundleVersion = "1.0.0";
-            PlayerSettings.Android.bundleVersionCode = 1;
+            PlayerSettings.bundleVersion = "1.1.0";
+            PlayerSettings.Android.bundleVersionCode = 2;
 
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
             PlayerSettings.allowedAutorotateToLandscapeLeft = true;

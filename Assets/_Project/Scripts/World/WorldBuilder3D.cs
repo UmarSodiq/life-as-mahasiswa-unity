@@ -17,6 +17,7 @@ namespace LifeAsMahasiswa.World
     {
         public GameObject root;
         public GameObject nameplate;
+        public Animation anim;
         public float phase;
     }
 
@@ -47,6 +48,7 @@ namespace LifeAsMahasiswa.World
         private readonly List<Light> _nightLights = new List<Light>();
         private readonly List<NpcVisualHandle> _npcs = new List<NpcVisualHandle>();
         private ParticleSystem _rainParticles;
+        private Material _proceduralSkyMat;
 
         private readonly GameObject _targetRing;
         private readonly GameObject _walkMarker;
@@ -74,11 +76,26 @@ namespace LifeAsMahasiswa.World
             _targetRing.SetActive(false);
             _walkMarker.SetActive(false);
 
+            SetupSkybox();
             BuildNeighborhood();
             BuildCampus();
             BuildRainSystem();
 
             _campusRoot.SetActive(false);
+        }
+
+        private void SetupSkybox()
+        {
+            Shader skyShader = Shader.Find("Skybox/Procedural");
+            if (skyShader != null)
+            {
+                _proceduralSkyMat = new Material(skyShader);
+                if (_proceduralSkyMat.HasProperty("_SunSize")) _proceduralSkyMat.SetFloat("_SunSize", 0.04f);
+                if (_proceduralSkyMat.HasProperty("_AtmosphereThickness")) _proceduralSkyMat.SetFloat("_AtmosphereThickness", 1.0f);
+                if (_proceduralSkyMat.HasProperty("_Exposure")) _proceduralSkyMat.SetFloat("_Exposure", 1.15f);
+                RenderSettings.skybox = _proceduralSkyMat;
+            }
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
         }
 
         private GameObject CreateFlatRing(string name, float radius, int hexColor)
@@ -90,7 +107,7 @@ namespace LifeAsMahasiswa.World
             Collider col = ring.GetComponent<Collider>();
             if (col != null) Object.Destroy(col);
             Renderer r = ring.GetComponent<Renderer>();
-            if (r != null) r.sharedMaterial = MaterialFactory.GetTransparent(hexColor, 0.65f);
+            if (r != null) r.sharedMaterial = MaterialFactory.GetTransparent(hexColor, 0.68f);
             return ring;
         }
 
@@ -114,14 +131,18 @@ namespace LifeAsMahasiswa.World
             list.Add(target);
         }
 
-        private void MakeTree(Transform parent, float x, float z, float scale = 1f)
+        private void MakeTree(Transform parent, float x, float z, float scale = 1f, bool large = true)
         {
             GameObject g = new GameObject("Tree");
             g.transform.SetParent(parent, false);
             g.transform.localPosition = new Vector3(x, 0f, z);
-            MaterialFactory.CreateCylinder(g.transform, "Trunk", new Vector3(0f, 1.0f * scale, 0f), new Vector3(0.4f * scale, 1.0f * scale, 0.4f * scale), 0x6B4427);
-            MaterialFactory.CreateBox(g.transform, "Crown1", new Vector3(0f, 2.5f * scale, 0f), new Vector3(1.8f * scale, 1.4f * scale, 1.8f * scale), 0x3B7A42);
-            MaterialFactory.CreateBox(g.transform, "Crown2", new Vector3(0.3f * scale, 3.2f * scale, -0.2f * scale), new Vector3(1.2f * scale, 1.0f * scale, 1.2f * scale), 0x4B9150);
+            string model = large ? "Props/tree-large" : "Props/tree-small";
+            Vector3 target = large ? new Vector3(2.8f * scale, 4.2f * scale, 2.8f * scale) : new Vector3(2.0f * scale, 3.0f * scale, 2.0f * scale);
+            if (ModelLibrary.InstantiateFitted(model, g.transform, target, (x * 37f) % 360f, true) == null)
+            {
+                MaterialFactory.CreateCylinder(g.transform, "Trunk", new Vector3(0f, 1.0f * scale, 0f), new Vector3(0.4f * scale, 1.0f * scale, 0.4f * scale), 0x6B4427);
+                MaterialFactory.CreateBox(g.transform, "Crown1", new Vector3(0f, 2.5f * scale, 0f), new Vector3(1.8f * scale, 1.4f * scale, 1.8f * scale), 0x3B7A42);
+            }
         }
 
         private void MakeStreetLamp(Transform parent, float x, float z)
@@ -129,9 +150,11 @@ namespace LifeAsMahasiswa.World
             GameObject g = new GameObject("StreetLamp");
             g.transform.SetParent(parent, false);
             g.transform.localPosition = new Vector3(x, 0f, z);
-            MaterialFactory.CreateCylinder(g.transform, "Post", new Vector3(0f, 1.9f, 0f), new Vector3(0.14f, 1.9f, 0.14f), 0x2D323B);
-            MaterialFactory.CreateBox(g.transform, "Arm", new Vector3(0f, 3.75f, 0.25f), new Vector3(0.10f, 0.10f, 0.60f), 0x2D323B);
-            MaterialFactory.CreateBox(g.transform, "Bulb", new Vector3(0f, 3.62f, 0.50f), new Vector3(0.24f, 0.24f, 0.24f), 0xFFDF8E);
+            if (ModelLibrary.InstantiateFitted("Props/light-curved", g.transform, new Vector3(1.1f, 3.9f, 1.1f), 180f, true) == null)
+            {
+                MaterialFactory.CreateCylinder(g.transform, "Post", new Vector3(0f, 1.9f, 0f), new Vector3(0.14f, 1.9f, 0.14f), 0x2D323B);
+                MaterialFactory.CreateBox(g.transform, "Bulb", new Vector3(0f, 3.62f, 0.45f), new Vector3(0.24f, 0.24f, 0.24f), 0xFFDF8E);
+            }
 
             GameObject ptGo = new GameObject("LampLight");
             ptGo.transform.SetParent(g.transform, false);
@@ -139,46 +162,63 @@ namespace LifeAsMahasiswa.World
             Light lt = ptGo.AddComponent<Light>();
             lt.type = LightType.Point;
             lt.color = MaterialFactory.Hex(0xFFCF70);
-            lt.range = 14f;
+            lt.range = 15f;
             lt.intensity = 0f;
             _nightLights.Add(lt);
         }
 
-        private void BuildBuilding(
+        private void BuildStoreBuilding(
             Transform parent,
             List<AABB2D> colliders,
             List<InteractableTarget> interactables,
+            string modelPath,
             float x, float z, float w, float h, float d,
-            int wallHex, int roofHex,
-            string signTitle, string signSub, int signBgHex, int signAccentHex,
-            InteractableMeta meta)
+            string signImageName,
+            InteractableMeta meta,
+            bool addWarmindoSeating = false,
+            bool addMarketProps = false)
         {
             GameObject g = new GameObject("Bldg_" + meta.kind);
             g.transform.SetParent(parent, false);
             g.transform.localPosition = new Vector3(x, 0f, z);
 
-            MaterialFactory.CreateBox(g.transform, "Body", new Vector3(0f, h * 0.5f, 0f), new Vector3(w, h, d), wallHex);
-            MaterialFactory.CreateBox(g.transform, "RoofBase", new Vector3(0f, h + 0.35f, 0f), new Vector3(w + 0.5f, 0.7f, d + 0.5f), roofHex);
-            MaterialFactory.CreateBox(g.transform, "RoofCap", new Vector3(0f, h + 0.85f, 0f), new Vector3(w * 0.62f, 0.45f, d * 0.62f), roofHex);
-            MaterialFactory.CreateBox(g.transform, "Door", new Vector3(0f, 1.1f, d * 0.5f + 0.03f), new Vector3(1.4f, 2.2f, 0.12f), 0x5C371F);
+            if (ModelLibrary.InstantiateFitted(modelPath, g.transform, new Vector3(w, h + 1.2f, d), 0f, false) == null)
+            {
+                MaterialFactory.CreateBox(g.transform, "Body", new Vector3(0f, h * 0.5f, 0f), new Vector3(w, h, d), 0xF0D6B3);
+            }
 
-            MaterialFactory.CreateSignboard(g.transform, "Sign", new Vector3(0f, h - 0.35f, d * 0.5f + 0.08f), w * 0.86f, 0.9f, signTitle, signSub, signBgHex, signAccentHex);
-            GameObject awning = MaterialFactory.CreateBox(g.transform, "Awning", new Vector3(0f, 2.26f, d * 0.5f + 0.52f), new Vector3(w * 0.92f, 0.12f, 1.15f), roofHex);
-            awning.transform.localRotation = Quaternion.Euler(10f, 0f, 0f);
-            MaterialFactory.CreateBox(g.transform, "CrateL", new Vector3(-w * 0.32f, 0.275f, d * 0.5f + 0.45f), new Vector3(0.7f, 0.55f, 0.55f), 0x9B683B);
-            MaterialFactory.CreateBox(g.transform, "CrateR", new Vector3(w * 0.32f, 0.225f, d * 0.5f + 0.45f), new Vector3(0.7f, 0.45f, 0.55f), 0xB8814A);
+            // Awning & crisp HD signboard
+            ModelLibrary.InstantiateFitted("Props/detail-awning-wide", g.transform, new Vector3(w * 0.85f, 0.8f, 1.2f), 0f, true)
+                ?.transform.SetLocalPositionAndRotation(new Vector3(0f, 2.35f, d * 0.5f + 0.45f), Quaternion.identity);
+
+            MaterialFactory.CreateSignboardImage(g.transform, "Sign", new Vector3(0f, h + 0.2f, d * 0.5f + 0.14f), Mathf.Min(4.6f, w * 0.82f), 1.25f, signImageName);
+
+            if (addMarketProps)
+            {
+                GameObject d1 = ModelLibrary.InstantiateFitted("Props/display-fruit", g.transform, new Vector3(1.1f, 0.9f, 0.7f), 0f, true);
+                if (d1 != null) d1.transform.localPosition = new Vector3(-w * 0.28f, 0f, d * 0.5f + 0.55f);
+                GameObject d2 = ModelLibrary.InstantiateFitted("Props/display-bread", g.transform, new Vector3(1.1f, 0.9f, 0.7f), 0f, true);
+                if (d2 != null) d2.transform.localPosition = new Vector3(w * 0.28f, 0f, d * 0.5f + 0.55f);
+            }
+
+            if (addWarmindoSeating)
+            {
+                GameObject p1 = ModelLibrary.InstantiateFitted("Props/detail-parasol-a", g.transform, new Vector3(1.8f, 2.2f, 1.8f), 0f, true);
+                if (p1 != null) p1.transform.localPosition = new Vector3(w * 0.34f, 0f, d * 0.5f + 1.15f);
+                GameObject tbl = ModelLibrary.InstantiateFitted("Furniture/tableRound", g.transform, new Vector3(1.0f, 0.75f, 1.0f), 0f, true);
+                if (tbl != null) tbl.transform.localPosition = new Vector3(w * 0.34f, 0f, d * 0.5f + 1.15f);
+            }
 
             RegisterInteractable(interactables, g, meta);
-            AddCollider(colliders, x, z, w, d + 0.3f);
+            AddCollider(colliders, x, z, w, d + 0.35f);
         }
 
         private void BuildNpc(
             Transform parent,
             List<InteractableTarget> interactables,
+            string modelPath,
             string npcName,
             string role,
-            int shirtHex,
-            int pantsHex,
             float x,
             float z,
             float rotYDeg,
@@ -189,28 +229,33 @@ namespace LifeAsMahasiswa.World
             g.transform.localPosition = new Vector3(x, 0f, z);
             g.transform.localRotation = Quaternion.Euler(0f, rotYDeg, 0f);
 
-            MaterialFactory.CreateBox(g.transform, "LegL", new Vector3(-0.11f, 0.34f, 0f), new Vector3(0.16f, 0.68f, 0.18f), pantsHex);
-            MaterialFactory.CreateBox(g.transform, "LegR", new Vector3(0.11f, 0.34f, 0f), new Vector3(0.16f, 0.68f, 0.18f), pantsHex);
-            MaterialFactory.CreateBox(g.transform, "Torso", new Vector3(0f, 0.99f, 0f), new Vector3(0.46f, 0.62f, 0.26f), shirtHex);
-            MaterialFactory.CreateBox(g.transform, "ArmL", new Vector3(-0.31f, 0.98f, 0f), new Vector3(0.14f, 0.54f, 0.16f), shirtHex);
-            MaterialFactory.CreateBox(g.transform, "ArmR", new Vector3(0.31f, 0.98f, 0f), new Vector3(0.14f, 0.54f, 0.16f), shirtHex);
-            MaterialFactory.CreateBox(g.transform, "Head", new Vector3(0f, 1.48f, 0f), new Vector3(0.32f, 0.32f, 0.32f), 0xD8A47F);
-            MaterialFactory.CreateBox(g.transform, "Hair", new Vector3(0f, 1.66f, 0f), new Vector3(0.35f, 0.12f, 0.35f), 0x241913);
-            MaterialFactory.CreateBox(g.transform, "EyeL", new Vector3(-0.07f, 1.5f, 0.16f), new Vector3(0.045f, 0.045f, 0.02f), 0x16110E);
-            MaterialFactory.CreateBox(g.transform, "EyeR", new Vector3(0.07f, 1.5f, 0.16f), new Vector3(0.045f, 0.045f, 0.02f), 0x16110E);
+            MaterialFactory.CreateCylinder(g.transform, "Shadow", new Vector3(0f, 0.015f, 0f), new Vector3(0.68f, 0.01f, 0.68f), 0x000000, 0.1f, true, 0.25f);
 
-            GameObject plate = MaterialFactory.CreateSignboard(g.transform, "Plate", new Vector3(0f, 2.08f, 0f), 1.45f, 0.42f, npcName, role, 0x1F1712, 0xD99B26, 0xFDF6E9);
+            GameObject model = ModelLibrary.InstantiateFitted(modelPath, g.transform, new Vector3(0.95f, 1.70f, 0.95f), 0f, true);
+            Animation anim = null;
+            if (model != null)
+            {
+                anim = model.GetComponentInChildren<Animation>(true);
+                ModelLibrary.PlayCharacterClip(anim, "idle", true);
+            }
+            else
+            {
+                MaterialFactory.CreateBox(g.transform, "Torso", new Vector3(0f, 0.95f, 0f), new Vector3(0.45f, 0.65f, 0.28f), 0x2B7A78);
+                MaterialFactory.CreateBox(g.transform, "Head", new Vector3(0f, 1.48f, 0f), new Vector3(0.32f, 0.32f, 0.32f), 0xD8A47F);
+            }
+
+            GameObject plate = MaterialFactory.CreateSignboard(g.transform, "Plate", new Vector3(0f, 2.08f, 0f), 1.55f, 0.44f, npcName, role, 0x1F1712, 0xD99B26, 0xFDF6E9);
 
             RegisterInteractable(interactables, g, meta);
-            _npcs.Add(new NpcVisualHandle { root = g, nameplate = plate, phase = (x * 0.7f + z * 0.3f) % 6.28f });
+            _npcs.Add(new NpcVisualHandle { root = g, nameplate = plate, anim = anim, phase = (x * 0.7f + z * 0.3f) % 6.28f });
         }
 
-        private GameObject MakeBottomAnchoredWall(Transform parent, string name, float w, float h, float d, float x, float z, int hexColor)
+        private GameObject MakeBottomAnchoredWall(Transform parent, string name, float w, float h, float d, float x, float z, string texturePath)
         {
             GameObject g = new GameObject(name);
             g.transform.SetParent(parent, false);
             g.transform.localPosition = new Vector3(x, 0f, z);
-            MaterialFactory.CreateBox(g.transform, "Mesh", new Vector3(0f, h * 0.5f, 0f), new Vector3(w, h, d), hexColor);
+            MaterialFactory.CreateTexturedBox(g.transform, "Mesh", new Vector3(0f, h * 0.5f, 0f), new Vector3(w, h, d), texturePath, new Vector2(Mathf.Max(1f, w * 0.5f), 1.5f), 0xFFFFFF, 0.12f);
             return g;
         }
 
@@ -220,15 +265,15 @@ namespace LifeAsMahasiswa.World
             List<AABB2D> cols = _neighborhoodColliders;
             List<InteractableTarget> ints = _neighborhoodInteractables;
 
-            // Ground, sidewalk & road (tagged Ground for tap-to-walk)
-            GameObject ground = MaterialFactory.CreateBox(root, "GroundGrass", new Vector3(6f, -0.05f, 5f), new Vector3(92f, 0.08f, 54f), 0x678F4B, 0.05f, false);
+            // Textured grass, Jogja sidewalk & asphalt road
+            GameObject ground = MaterialFactory.CreateTexturedBox(root, "GroundGrass", new Vector3(6f, -0.05f, 5f), new Vector3(96f, 0.08f, 58f), "Textures/tex_grass", new Vector2(28f, 18f), 0xFFFFFF, 0.05f, false);
             ground.AddComponent<WalkableGround>();
-            GameObject sidewalk = MaterialFactory.CreateBox(root, "Sidewalk", new Vector3(6f, 0.0f, 5.1f), new Vector3(78f, 0.03f, 5.2f), 0xD5BEA4, 0.1f, false);
+            GameObject sidewalk = MaterialFactory.CreateTexturedBox(root, "Sidewalk", new Vector3(6f, 0.0f, 5.1f), new Vector3(80f, 0.03f, 5.2f), "Textures/tex_sidewalk", new Vector2(24f, 2f), 0xFFFFFF, 0.12f, false);
             sidewalk.AddComponent<WalkableGround>();
-            GameObject road = MaterialFactory.CreateBox(root, "Road", new Vector3(6f, 0.002f, 10.7f), new Vector3(78f, 0.03f, 5.6f), 0x3B3D42, 0.1f, false);
+            GameObject road = MaterialFactory.CreateTexturedBox(root, "Road", new Vector3(6f, 0.002f, 10.7f), new Vector3(80f, 0.03f, 5.6f), "Textures/tex_asphalt", new Vector2(20f, 2f), 0xFFFFFF, 0.08f, false);
             road.AddComponent<WalkableGround>();
 
-            // Trotoar belang
+            // Trotoar belang khas Indonesia
             float[] kerbZs = { 7.78f, 13.62f };
             for (int kzIdx = 0; kzIdx < kerbZs.Length; kzIdx++)
             {
@@ -246,44 +291,49 @@ namespace LifeAsMahasiswa.World
                 MaterialFactory.CreateBox(root, "Dash", new Vector3(dx, 0.02f, 10.7f), new Vector3(1.9f, 0.02f, 0.18f), 0xF6EED9);
             }
 
-            for (float bx = -24f; bx <= 36f; bx += 4.5f)
+            for (float bx = -24f; bx <= 36f; bx += 5.2f)
             {
-                MaterialFactory.CreateBox(root, "Bush", new Vector3(bx, 0.35f, 14.6f), new Vector3(0.95f, 0.7f, 0.95f), 0x457D3E);
+                GameObject pl = ModelLibrary.InstantiateFitted("Props/planter", root, new Vector3(1.4f, 0.65f, 0.7f), 0f, true);
+                if (pl != null) pl.transform.localPosition = new Vector3(bx, 0f, 14.3f);
             }
 
-            // KAMAR KOS 3D
-            GameObject roomFloor = MaterialFactory.CreateBox(root, "RoomFloor", new Vector3(0f, 0.01f, -0.15f), new Vector3(6.0f, 0.03f, 5.3f), 0xEFE2CB, 0.18f, false);
+            // ================= KAMAR KOS 3D (x: -3..3, z: -2.8..2.5) =================
+            GameObject roomFloor = MaterialFactory.CreateTexturedBox(root, "RoomFloor", new Vector3(0f, 0.01f, -0.15f), new Vector3(6.0f, 0.03f, 5.3f), "Textures/tex_room_tile", new Vector2(4f, 4f), 0xFFFFFF, 0.25f, false);
             roomFloor.AddComponent<WalkableGround>();
-            MaterialFactory.CreateBox(root, "KosPorch", new Vector3(0f, 0.008f, 4.3f), new Vector3(7.2f, 0.08f, 3.6f), 0xD4C3AA);
+            MaterialFactory.CreateTexturedBox(root, "KosPorch", new Vector3(0f, 0.008f, 4.3f), new Vector3(7.2f, 0.08f, 3.6f), "Textures/tex_wood_porch", new Vector2(3f, 2f), 0xFFFFFF, 0.18f);
 
-            int wallColor = 0xF4EAD8;
-            MaterialFactory.CreateBox(root, "BackWall", new Vector3(0f, 1.55f, -2.8f), new Vector3(6.2f, 3.1f, 0.22f), wallColor);
+            string wallTex = "Textures/tex_wall_plaster";
+            MaterialFactory.CreateTexturedBox(root, "BackWall", new Vector3(0f, 1.55f, -2.8f), new Vector3(6.2f, 3.1f, 0.22f), wallTex, new Vector2(3f, 1.5f), 0xFFFFFF, 0.12f);
             AddCollider(cols, 0f, -2.8f, 6.2f, 0.35f);
 
-            MaterialFactory.CreateBox(root, "WestWallLow", new Vector3(-3.0f, 0.5f, -0.15f), new Vector3(0.22f, 1.0f, 5.5f), wallColor);
-            MaterialFactory.CreateBox(root, "WestWallHigh", new Vector3(-3.0f, 2.65f, -0.15f), new Vector3(0.22f, 0.9f, 5.5f), wallColor);
-            MaterialFactory.CreateBox(root, "WestWallN", new Vector3(-3.0f, 1.6f, -1.95f), new Vector3(0.22f, 1.2f, 1.9f), wallColor);
-            MaterialFactory.CreateBox(root, "WestWallS", new Vector3(-3.0f, 1.6f, 1.65f), new Vector3(0.22f, 1.2f, 1.9f), wallColor);
+            MaterialFactory.CreateTexturedBox(root, "WestWallLow", new Vector3(-3.0f, 0.5f, -0.15f), new Vector3(0.22f, 1.0f, 5.5f), wallTex, new Vector2(2f, 0.5f));
+            MaterialFactory.CreateTexturedBox(root, "WestWallHigh", new Vector3(-3.0f, 2.65f, -0.15f), new Vector3(0.22f, 0.9f, 5.5f), wallTex, new Vector2(2f, 0.5f));
+            MaterialFactory.CreateTexturedBox(root, "WestWallN", new Vector3(-3.0f, 1.6f, -1.95f), new Vector3(0.22f, 1.2f, 1.9f), wallTex, new Vector2(1f, 0.8f));
+            MaterialFactory.CreateTexturedBox(root, "WestWallS", new Vector3(-3.0f, 1.6f, 1.65f), new Vector3(0.22f, 1.2f, 1.9f), wallTex, new Vector2(1f, 0.8f));
             GameObject winGlass = MaterialFactory.CreateBox(root, "WindowGlass", new Vector3(-3.0f, 1.6f, -0.15f), new Vector3(0.05f, 1.2f, 1.7f), 0xAADFFF);
             Renderer winR = winGlass.GetComponent<Renderer>();
-            if (winR != null) winR.sharedMaterial = MaterialFactory.GetTransparent(0xAADFFF, 0.38f);
+            if (winR != null) winR.sharedMaterial = MaterialFactory.GetTransparent(0xAADFFF, 0.35f);
             AddCollider(cols, -3.0f, -0.15f, 0.35f, 5.5f);
 
-            GameObject eastWall = MakeBottomAnchoredWall(root, "EastWallCutaway", 0.22f, 3.1f, 5.5f, 3.0f, -0.15f, wallColor);
+            GameObject eastWall = MakeBottomAnchoredWall(root, "EastWallCutaway", 0.22f, 3.1f, 5.5f, 3.0f, -0.15f, wallTex);
             AddCollider(cols, 3.0f, -0.15f, 0.35f, 5.5f);
-            GameObject frontWallL = MakeBottomAnchoredWall(root, "FrontWallLCutaway", 2.5f, 3.1f, 0.22f, -1.85f, 2.5f, wallColor);
+            GameObject frontWallL = MakeBottomAnchoredWall(root, "FrontWallLCutaway", 2.5f, 3.1f, 0.22f, -1.85f, 2.5f, wallTex);
             AddCollider(cols, -1.85f, 2.5f, 2.5f, 0.35f);
-            GameObject frontWallR = MakeBottomAnchoredWall(root, "FrontWallRCutaway", 2.5f, 3.1f, 0.22f, 1.85f, 2.5f, wallColor);
+            GameObject frontWallR = MakeBottomAnchoredWall(root, "FrontWallRCutaway", 2.5f, 3.1f, 0.22f, 1.85f, 2.5f, wallTex);
             AddCollider(cols, 1.85f, 2.5f, 2.5f, 0.35f);
             _kosCutawayWalls.Add(eastWall);
             _kosCutawayWalls.Add(frontWallL);
             _kosCutawayWalls.Add(frontWallR);
 
+            // Cozy decorative plant on kos porch
+            GameObject porchPlant = ModelLibrary.InstantiateFitted("Furniture/pottedPlant", root, new Vector3(0.55f, 0.9f, 0.55f), 0f, true);
+            if (porchPlant != null) porchPlant.transform.localPosition = new Vector3(-2.6f, 0.05f, 3.2f);
+
             // Kos Door Pivot
             _kosDoorPivot = new GameObject("KosDoorPivot");
             _kosDoorPivot.transform.SetParent(root, false);
             _kosDoorPivot.transform.localPosition = new Vector3(-0.6f, 0f, 2.5f);
-            MaterialFactory.CreateBox(_kosDoorPivot.transform, "DoorLeaf", new Vector3(0.6f, 1.12f, 0f), new Vector3(1.2f, 2.25f, 0.1f), 0x7A4827);
+            MaterialFactory.CreateTexturedBox(_kosDoorPivot.transform, "DoorLeaf", new Vector3(0.6f, 1.12f, 0f), new Vector3(1.2f, 2.25f, 0.1f), "Textures/tex_wood_porch", new Vector2(1f, 2f), 0xA86B3E);
             MaterialFactory.CreateBox(_kosDoorPivot.transform, "DoorKnob", new Vector3(1.05f, 1.05f, 0f), new Vector3(0.08f, 0.08f, 0.16f), 0xD99B26);
             RegisterInteractable(ints, _kosDoorPivot, new InteractableMeta
             {
@@ -300,17 +350,17 @@ namespace LifeAsMahasiswa.World
             MaterialFactory.CreateBox(_kosRoofGroup.transform, "RoofMain", new Vector3(0f, 3.65f, -0.15f), new Vector3(7.0f, 0.85f, 6.2f), 0xB94D2C);
             MaterialFactory.CreateBox(_kosRoofGroup.transform, "RoofPeak", new Vector3(0f, 4.3f, -0.15f), new Vector3(4.6f, 0.55f, 4.0f), 0x9B3F23);
             MaterialFactory.CreateBox(_kosRoofGroup.transform, "PorchRoof", new Vector3(0f, 2.85f, 4.25f), new Vector3(7.0f, 0.16f, 3.7f), 0x9B3F23);
-            MaterialFactory.CreateBox(_kosRoofGroup.transform, "DoorHeader", new Vector3(0f, 2.68f, 2.5f), new Vector3(1.4f, 0.85f, 0.22f), wallColor);
+            MaterialFactory.CreateTexturedBox(_kosRoofGroup.transform, "DoorHeader", new Vector3(0f, 2.68f, 2.5f), new Vector3(1.4f, 0.85f, 0.22f), wallTex, new Vector2(1f, 0.5f));
             MaterialFactory.CreateBox(_kosRoofGroup.transform, "Bulb", new Vector3(0f, 2.95f, -0.1f), new Vector3(0.22f, 0.22f, 0.22f), 0xFFF0B3);
 
-            _kosSignGroup = MaterialFactory.CreateSignboard(_kosRoofGroup.transform, "KosSign", new Vector3(0f, 3.35f, 6.12f), 3.8f, 0.88f, "KOS JOGJA", "Hunian Mahasiswa", 0x2B7A78, 0xD99B26);
+            _kosSignGroup = MaterialFactory.CreateSignboard(_kosRoofGroup.transform, "KosSign", new Vector3(0f, 3.35f, 6.12f), 3.9f, 0.92f, "KOS JOGJA", "Hunian Mahasiswa", 0x2B7A78, 0xD99B26);
 
             MaterialFactory.CreateBox(root, "PorchPillarL", new Vector3(-3.1f, 1.4f, 5.9f), new Vector3(0.22f, 2.8f, 0.22f), 0x6E472B);
             AddCollider(cols, -3.1f, 5.9f, 0.35f, 0.35f);
             MaterialFactory.CreateBox(root, "PorchPillarR", new Vector3(3.1f, 1.4f, 5.9f), new Vector3(0.22f, 2.8f, 0.22f), 0x6E472B);
             AddCollider(cols, 3.1f, 5.9f, 0.35f, 0.35f);
 
-            // Room Light & Switch
+            // Light switch & point light
             GameObject lightSwitch = MaterialFactory.CreateBox(root, "LightSwitch", new Vector3(-2.85f, 1.32f, 0.85f), new Vector3(0.18f, 0.26f, 0.1f), 0xFDFDFD);
             RegisterInteractable(ints, lightSwitch, new InteractableMeta
             {
@@ -332,7 +382,7 @@ namespace LifeAsMahasiswa.World
             GameObject suitcaseGroup = new GameObject("SuitcaseFloorSleep");
             suitcaseGroup.transform.SetParent(root, false);
             suitcaseGroup.transform.localPosition = new Vector3(-2.35f, 0f, 1.85f);
-            MaterialFactory.CreateBox(suitcaseGroup.transform, "Suitcase", new Vector3(0f, 0.225f, 0f), new Vector3(0.65f, 0.45f, 0.3f), 0x3B6088);
+            MaterialFactory.CreateBox(suitcaseGroup.transform, "Suitcase", new Vector3(0f, 0.225f, 0f), new Vector3(0.65f, 0.45f, 0.3f), 0x3B6088, 0.4f);
             MaterialFactory.CreateBox(suitcaseGroup.transform, "Handle", new Vector3(0f, 0.49f, 0f), new Vector3(0.24f, 0.08f, 0.06f), 0x1E242B);
             RegisterInteractable(ints, suitcaseGroup, new InteractableMeta
             {
@@ -346,9 +396,9 @@ namespace LifeAsMahasiswa.World
             _motorGroup.transform.SetParent(root, false);
             _motorGroup.transform.localPosition = new Vector3(4.1f, 0f, 4.9f);
             _motorGroup.transform.localRotation = Quaternion.Euler(0f, 15f, 0f);
-            MaterialFactory.CreateBox(_motorGroup.transform, "Body", new Vector3(0f, 0.52f, 0f), new Vector3(0.55f, 0.55f, 1.55f), 0x222730);
+            MaterialFactory.CreateBox(_motorGroup.transform, "Body", new Vector3(0f, 0.52f, 0f), new Vector3(0.55f, 0.55f, 1.55f), 0x222730, 0.45f);
             MaterialFactory.CreateBox(_motorGroup.transform, "Seat", new Vector3(0f, 0.84f, -0.1f), new Vector3(0.42f, 0.14f, 0.72f), 0x17171A);
-            MaterialFactory.CreateBox(_motorGroup.transform, "Head", new Vector3(0f, 0.98f, 0.52f), new Vector3(0.42f, 0.36f, 0.36f), 0xC85A32);
+            MaterialFactory.CreateBox(_motorGroup.transform, "Head", new Vector3(0f, 0.98f, 0.52f), new Vector3(0.42f, 0.36f, 0.36f), 0xC85A32, 0.55f);
             GameObject wheelF = MaterialFactory.CreateCylinder(_motorGroup.transform, "WheelF", new Vector3(0f, 0.28f, 0.6f), new Vector3(0.56f, 0.08f, 0.56f), 0x161618);
             wheelF.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
             GameObject wheelB = MaterialFactory.CreateCylinder(_motorGroup.transform, "WheelB", new Vector3(0f, 0.28f, -0.58f), new Vector3(0.56f, 0.08f, 0.56f), 0x161618);
@@ -360,31 +410,47 @@ namespace LifeAsMahasiswa.World
                 subLabel = "Naik Motor ke Kampus"
             });
 
-            // Storefronts
-            BuildBuilding(root, cols, ints, -9.8f, 0.4f, 6.4f, 3.4f, 4.4f, 0xF0D6B3, 0x9F4526, "MEBEL BAROKAH", "Kasur . Meja . Kipas", 0x4C2C17, 0xF4C542,
-                new InteractableMeta { kind = InteractKind.ShopMebel, label = "Toko Mebel Barokah", subLabel = "Beli Perabotan Kos" });
+            // ================= STOREFRONTS (3D KENNEY BUILDINGS + SIGNS) =================
+            BuildStoreBuilding(root, cols, ints, "Buildings/building-a", -9.8f, 0.4f, 6.4f, 3.6f, 4.4f, "sign_mebel",
+                new InteractableMeta { kind = InteractKind.ShopMebel, label = "Toko Mebel Barokah", subLabel = "Beli Perabotan Kos" }, false, false);
 
-            BuildBuilding(root, cols, ints, 10.2f, 0.4f, 6.6f, 3.3f, 4.4f, 0xF7EFE0, 0x2F854D, "WARMINDO MAS AGUNG", "Indomie . Part-Time (Sem 3+)", 0x1C5E34, 0xFFD166,
-                new InteractableMeta { kind = InteractKind.ShopWarmindo, label = "Warmindo Mas Agung", subLabel = "Makan / Part-Time" });
+            BuildStoreBuilding(root, cols, ints, "Buildings/building-b", 10.2f, 0.4f, 6.6f, 3.6f, 4.4f, "sign_warmindo",
+                new InteractableMeta { kind = InteractKind.ShopWarmindo, label = "Warmindo Mas Agung", subLabel = "Makan / Part-Time" }, true, false);
 
-            BuildBuilding(root, cols, ints, 19.6f, 0.4f, 6.4f, 3.3f, 4.4f, 0xE6F2F5, 0x2B7A78, "WARUNG MBAK YUNI", "Sembako . Listrik . Print", 0x1D4D6B, 0xF9D56E,
-                new InteractableMeta { kind = InteractKind.ShopWarung, label = "Warung & Fotokopi Mbak Yuni", subLabel = "Belanja / Listrik / Kuliah" });
+            BuildStoreBuilding(root, cols, ints, "Buildings/building-c", 19.6f, 0.4f, 6.4f, 3.6f, 4.4f, "sign_warung",
+                new InteractableMeta { kind = InteractKind.ShopWarung, label = "Warung & Fotokopi Mbak Yuni", subLabel = "Belanja / Listrik / Kuliah" }, false, true);
+
+            // Background village houses & parked vehicles for rich Jogja neighborhood atmosphere
+            GameObject bgH1 = ModelLibrary.InstantiateFitted("Buildings/building-type-a", root, new Vector3(5.6f, 4.4f, 4.6f), 0f, true);
+            if (bgH1 != null) bgH1.transform.localPosition = new Vector3(-16.5f, 0f, -6.5f);
+            GameObject bgH2 = ModelLibrary.InstantiateFitted("Buildings/building-type-b", root, new Vector3(5.6f, 4.4f, 4.6f), 0f, true);
+            if (bgH2 != null) bgH2.transform.localPosition = new Vector3(4.5f, 0f, -7.2f);
+            GameObject bgH3 = ModelLibrary.InstantiateFitted("Buildings/building-type-d", root, new Vector3(6.0f, 4.8f, 4.8f), 0f, true);
+            if (bgH3 != null) bgH3.transform.localPosition = new Vector3(24.0f, 0f, -7.0f);
+
+            GameObject car1 = ModelLibrary.InstantiateFitted("Props/sedan", root, new Vector3(2.2f, 1.5f, 4.2f), 90f, true);
+            if (car1 != null) car1.transform.localPosition = new Vector3(-6.0f, 0f, 12.1f);
+            GameObject car2 = ModelLibrary.InstantiateFitted("Props/delivery", root, new Vector3(2.3f, 2.0f, 4.4f), -90f, true);
+            if (car2 != null) car2.transform.localPosition = new Vector3(16.0f, 0f, 9.2f);
 
             // Angkringan Lik Karto
             GameObject angGroup = new GameObject("AngkringanLikKarto");
             angGroup.transform.SetParent(root, false);
             angGroup.transform.localPosition = new Vector3(-18.2f, 0f, 4.2f);
-            MaterialFactory.CreateBox(angGroup.transform, "CartBody", new Vector3(0f, 0.72f, 0f), new Vector3(2.6f, 1.0f, 1.1f), 0x6F4325);
+            MaterialFactory.CreateTexturedBox(angGroup.transform, "CartBody", new Vector3(0f, 0.72f, 0f), new Vector3(2.6f, 1.0f, 1.1f), "Textures/tex_wood_porch", new Vector2(2f, 1f), 0x8F5A32);
             MaterialFactory.CreateBox(angGroup.transform, "CartRoof", new Vector3(0f, 2.25f, 0f), new Vector3(2.9f, 0.14f, 1.45f), 0x2B7A78);
-            MaterialFactory.CreateBox(angGroup.transform, "Bench", new Vector3(0f, 0.2f, 1.0f), new Vector3(2.2f, 0.4f, 0.42f), 0x87542F);
-            MaterialFactory.CreateSignboard(angGroup.transform, "Sign", new Vector3(0f, 2.55f, 0.68f), 2.4f, 0.52f, "ANGKRINGAN LIK KARTO", "Buka 17:00 - 23:30", 0x3A2212, 0xFFCF66);
+            GameObject angPara = ModelLibrary.InstantiateFitted("Props/detail-parasol-b", angGroup.transform, new Vector3(1.8f, 2.2f, 1.8f), 0f, true);
+            if (angPara != null) angPara.transform.localPosition = new Vector3(1.5f, 0f, 0.5f);
+            GameObject angBench = ModelLibrary.InstantiateFitted("Furniture/bench", angGroup.transform, new Vector3(1.8f, 0.5f, 0.5f), 0f, true);
+            if (angBench != null) angBench.transform.localPosition = new Vector3(0f, 0f, 1.0f);
+            MaterialFactory.CreateSignboardImage(angGroup.transform, "Sign", new Vector3(0f, 2.65f, 0.68f), 2.5f, 0.65f, "sign_angkringan");
             GameObject angLightGo = new GameObject("AngkringanLight");
             angLightGo.transform.SetParent(angGroup.transform, false);
             angLightGo.transform.localPosition = new Vector3(0f, 2.0f, 0.3f);
             Light angLight = angLightGo.AddComponent<Light>();
             angLight.type = LightType.Point;
             angLight.color = MaterialFactory.Hex(0xFFB84D);
-            angLight.range = 10f;
+            angLight.range = 11f;
             angLight.intensity = 0f;
             _nightLights.Add(angLight);
             RegisterInteractable(ints, angGroup, new InteractableMeta
@@ -399,9 +465,9 @@ namespace LifeAsMahasiswa.World
             GameObject pomGroup = new GameObject("PomMini");
             pomGroup.transform.SetParent(root, false);
             pomGroup.transform.localPosition = new Vector3(25.8f, 0f, 3.8f);
-            MaterialFactory.CreateBox(pomGroup.transform, "PomBox", new Vector3(0f, 0.95f, 0f), new Vector3(1.1f, 1.9f, 0.85f), 0x1B6CA8);
-            MaterialFactory.CreateBox(pomGroup.transform, "PomTop", new Vector3(0f, 2.05f, 0f), new Vector3(1.2f, 0.35f, 0.95f), 0xF2B705);
-            MaterialFactory.CreateSignboard(pomGroup.transform, "Sign", new Vector3(0f, 2.05f, 0.49f), 1.1f, 0.45f, "POM MINI", "Isi Bensin", 0x11446E, 0xFFD166);
+            MaterialFactory.CreateBox(pomGroup.transform, "PomBox", new Vector3(0f, 0.95f, 0f), new Vector3(1.1f, 1.9f, 0.85f), 0x1B6CA8, 0.45f);
+            MaterialFactory.CreateBox(pomGroup.transform, "PomTop", new Vector3(0f, 2.05f, 0f), new Vector3(1.2f, 0.35f, 0.95f), 0xF2B705, 0.45f);
+            MaterialFactory.CreateSignboardImage(pomGroup.transform, "Sign", new Vector3(0f, 2.25f, 0.52f), 1.4f, 0.48f, "sign_pom");
             RegisterInteractable(ints, pomGroup, new InteractableMeta
             {
                 kind = InteractKind.PomMini,
@@ -417,7 +483,9 @@ namespace LifeAsMahasiswa.World
             MaterialFactory.CreateBox(halteGroup.transform, "Floor", new Vector3(0f, 0.07f, 0f), new Vector3(3.2f, 0.14f, 1.8f), 0x999084);
             MaterialFactory.CreateBox(halteGroup.transform, "Back", new Vector3(0f, 1.2f, -0.78f), new Vector3(3.2f, 2.4f, 0.15f), 0x2B7A78);
             MaterialFactory.CreateBox(halteGroup.transform, "Roof", new Vector3(0f, 2.48f, 0f), new Vector3(3.5f, 0.16f, 2.1f), 0xC85A32);
-            MaterialFactory.CreateSignboard(halteGroup.transform, "Sign", new Vector3(0f, 2.85f, 0.7f), 2.9f, 0.65f, "HALTE KAMPUS UNJ", "Jalan / Motor / Ojol", 0x9F3F1D, 0xFFD166);
+            GameObject hBench = ModelLibrary.InstantiateFitted("Furniture/bench", halteGroup.transform, new Vector3(1.8f, 0.55f, 0.6f), 0f, true);
+            if (hBench != null) hBench.transform.localPosition = new Vector3(0f, 0.14f, -0.25f);
+            MaterialFactory.CreateSignboardImage(halteGroup.transform, "Sign", new Vector3(0f, 2.95f, 0.72f), 3.1f, 0.78f, "sign_halte");
             RegisterInteractable(ints, halteGroup, new InteractableMeta
             {
                 kind = InteractKind.HalteCampus,
@@ -426,23 +494,23 @@ namespace LifeAsMahasiswa.World
             });
             AddCollider(cols, 31.2f, 4.1f, 3.2f, 1.6f);
 
-            // NPCs Neighborhood
-            BuildNpc(root, ints, "Bu Siti", "Ibu Kos", 0x9B4D8F, 0x452D3F, 2.35f, 4.9f, -15f,
+            // Animated 3D NPCs Neighborhood
+            BuildNpc(root, ints, "Characters/character-female-b", "Bu Siti", "Ibu Kos", 2.35f, 4.9f, -15f,
                 new InteractableMeta { kind = InteractKind.NpcBuSiti, label = "Bu Siti (Ibu Kos)", subLabel = "Ngobrol / Bayar Sewa" });
-            BuildNpc(root, ints, "Pak Slamet", "Mebel Barokah", 0x6F4A2E, 0x2C2C34, -9.8f, 4.1f, 0f,
+            BuildNpc(root, ints, "Characters/character-male-b", "Pak Slamet", "Mebel Barokah", -9.8f, 4.1f, 0f,
                 new InteractableMeta { kind = InteractKind.ShopMebel, label = "Pak Slamet (Mebel)", subLabel = "Beli Perabotan Kos" });
-            BuildNpc(root, ints, "Mas Agung", "Warmindo", 0x2F854D, 0x22252A, 10.2f, 4.1f, 0f,
+            BuildNpc(root, ints, "Characters/character-male-c", "Mas Agung", "Warmindo", 10.2f, 4.1f, 0f,
                 new InteractableMeta { kind = InteractKind.ShopWarmindo, label = "Mas Agung (Warmindo)", subLabel = "Makan / Part-Time" });
-            BuildNpc(root, ints, "Mbak Yuni", "Warung & Print", 0x2D78A6, 0x28323E, 19.6f, 4.1f, 0f,
+            BuildNpc(root, ints, "Characters/character-female-c", "Mbak Yuni", "Warung & Print", 19.6f, 4.1f, 0f,
                 new InteractableMeta { kind = InteractKind.ShopWarung, label = "Mbak Yuni (Warung)", subLabel = "Belanja / Listrik / Kuliah" });
-            BuildNpc(root, ints, "Lik Karto", "Angkringan", 0x7C4C26, 0x241D18, -20.2f, 4.5f, 20f,
+            BuildNpc(root, ints, "Characters/character-male-d", "Lik Karto", "Angkringan", -20.2f, 4.5f, 20f,
                 new InteractableMeta { kind = InteractKind.ShopAngkringan, label = "Lik Karto (Angkringan)", subLabel = "Makan Malam" });
 
             float[] lampXs = { -14f, -4f, 6f, 15f, 25f };
             for (int i = 0; i < lampXs.Length; i++) MakeStreetLamp(root, lampXs[i], 7.2f);
 
             float[,] treePos = { { -22f, 1.5f }, { -14.5f, 1.0f }, { -4.8f, 0.8f }, { 5.5f, 0.8f }, { 15.0f, 0.8f }, { 24.5f, 0.5f } };
-            for (int i = 0; i < treePos.GetLength(0); i++) MakeTree(root, treePos[i, 0], treePos[i, 1], 1.05f);
+            for (int i = 0; i < treePos.GetLength(0); i++) MakeTree(root, treePos[i, 0], treePos[i, 1], 1.05f, i % 2 == 0);
 
             AddCollider(cols, 6f, -4.5f, 72f, 1f);
             AddCollider(cols, 6f, 13.8f, 72f, 1f);
@@ -456,9 +524,9 @@ namespace LifeAsMahasiswa.World
             List<AABB2D> cols = _campusColliders;
             List<InteractableTarget> ints = _campusInteractables;
 
-            GameObject lawn = MaterialFactory.CreateBox(root, "CampusLawn", new Vector3(0f, -0.05f, 0f), new Vector3(58f, 0.08f, 44f), 0x57884A, 0.05f, false);
+            GameObject lawn = MaterialFactory.CreateTexturedBox(root, "CampusLawn", new Vector3(0f, -0.05f, 0f), new Vector3(62f, 0.08f, 48f), "Textures/tex_grass", new Vector2(18f, 14f), 0xFFFFFF, 0.05f, false);
             lawn.AddComponent<WalkableGround>();
-            GameObject plaza = MaterialFactory.CreateBox(root, "CampusPlaza", new Vector3(0f, 0.0f, 0f), new Vector3(34f, 0.03f, 22f), 0xD7CAB6, 0.12f, false);
+            GameObject plaza = MaterialFactory.CreateTexturedBox(root, "CampusPlaza", new Vector3(0f, 0.0f, 0f), new Vector3(34f, 0.03f, 22f), "Textures/tex_plaza_stone", new Vector2(12f, 8f), 0xFFFFFF, 0.15f, false);
             plaza.AddComponent<WalkableGround>();
 
             // Gerbang Joglo
@@ -467,8 +535,8 @@ namespace LifeAsMahasiswa.World
             gateGroup.transform.localPosition = new Vector3(0f, 0f, 9.6f);
             MaterialFactory.CreateBox(gateGroup.transform, "PillarL", new Vector3(-2.4f, 1.5f, 0f), new Vector3(0.45f, 3.0f, 0.45f), 0x6B3E1E);
             MaterialFactory.CreateBox(gateGroup.transform, "PillarR", new Vector3(2.4f, 1.5f, 0f), new Vector3(0.45f, 3.0f, 0.45f), 0x6B3E1E);
-            MaterialFactory.CreateBox(gateGroup.transform, "Beam", new Vector3(0f, 3.05f, 0f), new Vector3(5.4f, 0.35f, 0.4f), 0xA84122);
-            MaterialFactory.CreateSignboard(gateGroup.transform, "Sign", new Vector3(0f, 3.65f, 0.25f), 4.6f, 0.88f, "GERBANG KAMPUS UNJ", "Pulang ke Kos", 0x3B2416, 0xF4C542);
+            MaterialFactory.CreateBox(gateGroup.transform, "Beam", new Vector3(0f, 3.05f, 0f), new Vector3(5.6f, 0.35f, 0.45f), 0xA84122);
+            MaterialFactory.CreateSignboardImage(gateGroup.transform, "Sign", new Vector3(0f, 3.72f, 0.28f), 4.8f, 1.0f, "sign_gerbang_unj");
             RegisterInteractable(ints, gateGroup, new InteractableMeta
             {
                 kind = InteractKind.CampusGateReturn,
@@ -476,17 +544,17 @@ namespace LifeAsMahasiswa.World
                 subLabel = "Jalan / Motor / JogjaRide"
             });
 
-            BuildBuilding(root, cols, ints, -8.5f, -6.0f, 7.4f, 3.8f, 5.0f, 0xF7EFE0, 0xB64A2A, "GEDUNG KULIAH A & B", "Kelas . Kuis . UTS & UAS", 0x8C3318, 0xFFD166,
+            BuildStoreBuilding(root, cols, ints, "Buildings/building-g", -8.5f, -6.0f, 7.4f, 3.8f, 5.0f, "sign_kuliah",
                 new InteractableMeta { kind = InteractKind.CampusClass, label = "Ruang Kelas Kuliah", subLabel = "Masuk Kelas / Ujian" });
 
-            BuildBuilding(root, cols, ints, 0f, -8.2f, 5.4f, 3.2f, 4.0f, 0xF4E3CF, 0x6F4325, "SEKRETARIAT ORMAWA", "HMJ . BEM . UKM Seni", 0x4C2C17, 0xF4C542,
+            BuildStoreBuilding(root, cols, ints, "Buildings/building-d", 0f, -8.2f, 5.4f, 3.3f, 4.0f, "sign_ormawa",
                 new InteractableMeta { kind = InteractKind.CampusOrg, label = "Sekretariat Organisasi", subLabel = "Gabung / Kegiatan Ormawa" });
 
-            BuildBuilding(root, cols, ints, 8.5f, -6.0f, 7.2f, 3.8f, 5.0f, 0xE9F2F7, 0x2B7A78, "PERPUSTAKAAN PUSAT", "Nugas . Freelance (Sem 3+)", 0x1C5261, 0xF9D56E,
+            BuildStoreBuilding(root, cols, ints, "Buildings/building-h", 8.5f, -6.0f, 7.2f, 3.8f, 5.0f, "sign_perpus",
                 new InteractableMeta { kind = InteractKind.CampusLibrary, label = "Perpustakaan Kampus", subLabel = "Nugas / Belajar / Freelance" });
 
-            BuildBuilding(root, cols, ints, -14.8f, -1.5f, 5.4f, 3.1f, 4.0f, 0xFFF5E4, 0x3A8F54, "KANTIN KAMPUS", "Soto . Rames . Kopi", 0x27683C, 0xFFE07D,
-                new InteractableMeta { kind = InteractKind.CampusKantin, label = "Kantin Kampus", subLabel = "Beli Makan Siang" });
+            BuildStoreBuilding(root, cols, ints, "Buildings/building-b", -14.8f, -1.5f, 5.4f, 3.2f, 4.0f, "sign_kantin",
+                new InteractableMeta { kind = InteractKind.CampusKantin, label = "Kantin Kampus", subLabel = "Beli Makan Siang" }, true, false);
 
             // Papan Pengumuman
             GameObject boardGroup = new GameObject("CampusBoard");
@@ -495,7 +563,7 @@ namespace LifeAsMahasiswa.World
             boardGroup.transform.localRotation = Quaternion.Euler(0f, -14f, 0f);
             MaterialFactory.CreateBox(boardGroup.transform, "PostL", new Vector3(-1.1f, 1.1f, 0f), new Vector3(0.14f, 2.2f, 0.14f), 0x5C371F);
             MaterialFactory.CreateBox(boardGroup.transform, "PostR", new Vector3(1.1f, 1.1f, 0f), new Vector3(0.14f, 2.2f, 0.14f), 0x5C371F);
-            MaterialFactory.CreateSignboard(boardGroup.transform, "BoardFace", new Vector3(0f, 1.6f, 0.05f), 2.5f, 1.25f, "PAPAN PENGUMUMAN", "Jadwal . Beasiswa . Sem 3", 0xFDF6E9, 0xC85A32, 0x2C1E16);
+            MaterialFactory.CreateSignboardImage(boardGroup.transform, "BoardFace", new Vector3(0f, 1.6f, 0.05f), 2.7f, 1.3f, "sign_board", 0x5C371F);
             RegisterInteractable(ints, boardGroup, new InteractableMeta
             {
                 kind = InteractKind.CampusBoard,
@@ -504,13 +572,16 @@ namespace LifeAsMahasiswa.World
             });
             AddCollider(cols, 14.0f, -1.2f, 2.4f, 0.6f);
 
-            BuildNpc(root, ints, "Pak Hendra", "Dosen", 0x3B4D70, 0x1D222C, -6.5f, -2.0f, 10f,
+            GameObject campCar = ModelLibrary.InstantiateFitted("Props/hatchback-sports", root, new Vector3(2.1f, 1.5f, 4.0f), 90f, true);
+            if (campCar != null) campCar.transform.localPosition = new Vector3(12.0f, 0f, 7.5f);
+
+            BuildNpc(root, ints, "Characters/character-male-e", "Pak Hendra", "Dosen", -6.5f, -2.0f, 10f,
                 new InteractableMeta { kind = InteractKind.NpcPakHendra, label = "Pak Hendra (Dosen)", subLabel = "Konsultasi Kuliah" });
-            BuildNpc(root, ints, "Rian", "Teman & Aktivis", 0xC85A32, 0x2D3542, 2.3f, -4.2f, -12f,
+            BuildNpc(root, ints, "Characters/character-male-f", "Rian", "Teman & Aktivis", 2.3f, -4.2f, -12f,
                 new InteractableMeta { kind = InteractKind.NpcRian, label = "Rian (Teman Sekelas)", subLabel = "Tanya Organisasi & Beasiswa" });
 
             float[,] trees = { { -15.5f, -9.5f }, { 15.5f, -9.5f }, { -14.5f, 9.2f }, { 14.5f, 9.2f } };
-            for (int i = 0; i < trees.GetLength(0); i++) MakeTree(root, trees[i, 0], trees[i, 1], 1.15f);
+            for (int i = 0; i < trees.GetLength(0); i++) MakeTree(root, trees[i, 0], trees[i, 1], 1.15f, true);
 
             float[,] lamps = { { -5f, 6f }, { 5f, 6f }, { -5f, -1f }, { 5f, -1f } };
             for (int i = 0; i < lamps.GetLength(0); i++) MakeStreetLamp(root, lamps[i, 0], lamps[i, 1]);
@@ -635,7 +706,6 @@ namespace LifeAsMahasiswa.World
             _neighborhoodRoot.SetActive(state.scene == SceneId.Neighborhood);
             _campusRoot.SetActive(state.scene == SceneId.Campus);
 
-            // Cutaway kamar kos
             bool insideOrPlacing = state.scene == SceneId.Neighborhood &&
                 (IsPlayerInsideKosRoom(playerPos, state) ||
                  (carryingBox && Mathf.Abs(playerPos.x) <= 4.4f && playerPos.z <= 4.4f));
@@ -649,7 +719,6 @@ namespace LifeAsMahasiswa.World
                 _kosCutawayWalls[i].transform.localScale = s;
             }
 
-            // Kos Signboard
             string kosKey = state.kosId.ToString();
             if (_lastKosId != kosKey)
             {
@@ -663,16 +732,13 @@ namespace LifeAsMahasiswa.World
                 }
             }
 
-            // Door swing
             float doorTargetY = state.kosDoorOpen ? -85f : 0f;
             Quaternion doorTarget = Quaternion.Euler(0f, doorTargetY, 0f);
             _kosDoorPivot.transform.localRotation = Quaternion.Slerp(_kosDoorPivot.transform.localRotation, doorTarget, Mathf.Clamp01(dt * 12f));
 
-            // Room light & motor
-            _roomPointLight.intensity = (state.roomLightOn && state.electricity > 0f) ? 1.8f : 0.1f;
+            _roomPointLight.intensity = (state.roomLightOn && state.electricity > 0f) ? 1.9f : 0.1f;
             _motorGroup.SetActive(state.ownsMotor);
 
-            // Placed furniture sync
             string furnHash = BuildFurnitureHash(state);
             if (furnHash != _lastFurnitureHash)
             {
@@ -690,7 +756,6 @@ namespace LifeAsMahasiswa.World
                 RebuildNeighborhoodFurnitureInteractables();
             }
 
-            // Delivery box sync
             string boxHash = BuildBoxHash(state);
             if (boxHash != _lastBoxHash)
             {
@@ -709,21 +774,22 @@ namespace LifeAsMahasiswa.World
                 if (_fanSpinners[i] != null) _fanSpinners[i].Active = state.electricity > 0f;
             }
 
-            // NPC idle bobbing & nameplate billboard
             float tNow = Time.time * 2.0f;
             for (int i = 0; i < _npcs.Count; i++)
             {
                 NpcVisualHandle npc = _npcs[i];
-                Vector3 p = npc.root.transform.localPosition;
-                p.y = Mathf.Sin(tNow + npc.phase) * 0.02f;
-                npc.root.transform.localPosition = p;
+                if (npc.anim == null)
+                {
+                    Vector3 p = npc.root.transform.localPosition;
+                    p.y = Mathf.Sin(tNow + npc.phase) * 0.02f;
+                    npc.root.transform.localPosition = p;
+                }
                 if (mainCam != null && npc.nameplate != null)
                 {
                     npc.nameplate.transform.rotation = Quaternion.LookRotation(mainCam.transform.forward, Vector3.up);
                 }
             }
 
-            // Day/Night & Weather
             UpdateLightingAndWeather(state, playerPos, mainCam);
         }
 
@@ -731,51 +797,72 @@ namespace LifeAsMahasiswa.World
         {
             float h = state.minuteOfDay / 60f;
             int skyHex = 0x8CCCF2;
-            float sunInt = 1.15f;
-            float ambientInt = 0.85f;
+            int sunColorHex = 0xFFF3DB;
+            int groundBounceHex = 0x5B4D3E;
+            float sunInt = 1.25f;
+            float sunPitch = 50f;
             float nightFactor = 0f;
 
             if (h < 7.5f)
             {
                 skyHex = 0xF4B686;
-                sunInt = 0.90f;
-                ambientInt = 0.78f;
+                sunColorHex = 0xFFD9B0;
+                sunInt = 0.95f;
+                sunPitch = 28f;
                 nightFactor = 0.2f;
             }
             else if (h < 16f)
             {
                 skyHex = state.weather == WeatherType.Hujan ? 0x6F7F8C : (state.weather == WeatherType.Mendung ? 0x8FA1B0 : 0x8CCCF2);
-                sunInt = state.weather == WeatherType.Cerah ? 1.25f : 0.85f;
-                ambientInt = state.weather == WeatherType.Cerah ? 0.95f : 0.78f;
+                sunColorHex = state.weather == WeatherType.Cerah ? 0xFFF4DC : 0xDCE4ED;
+                sunInt = state.weather == WeatherType.Cerah ? 1.35f : 0.85f;
+                sunPitch = 56f;
                 nightFactor = 0f;
             }
             else if (h < 18.5f)
             {
                 skyHex = 0xE88D5D;
-                sunInt = 0.82f;
-                ambientInt = 0.68f;
-                nightFactor = 0.5f;
+                sunColorHex = 0xFFAE70;
+                sunInt = 0.85f;
+                sunPitch = 22f;
+                nightFactor = 0.55f;
             }
             else
             {
                 skyHex = 0x161D33;
-                sunInt = 0.30f;
-                ambientInt = 0.42f;
+                sunColorHex = 0x89A4D6;
+                groundBounceHex = 0x1E2233;
+                sunInt = 0.35f;
+                sunPitch = 35f;
                 nightFactor = 1.0f;
             }
 
             Color skyColor = MaterialFactory.Hex(skyHex);
             if (mainCam != null) mainCam.backgroundColor = skyColor;
-            RenderSettings.ambientLight = skyColor * ambientInt;
+            RenderSettings.ambientSkyColor = skyColor;
+            RenderSettings.ambientEquatorColor = Color.Lerp(skyColor, Color.white, 0.25f);
+            RenderSettings.ambientGroundColor = MaterialFactory.Hex(groundBounceHex);
             RenderSettings.fog = true;
             RenderSettings.fogColor = skyColor;
-            RenderSettings.fogStartDistance = 32f;
-            RenderSettings.fogEndDistance = 90f;
+            RenderSettings.fogStartDistance = 36f;
+            RenderSettings.fogEndDistance = 95f;
 
-            if (_sunLight != null) _sunLight.intensity = sunInt;
+            if (_proceduralSkyMat != null)
+            {
+                if (_proceduralSkyMat.HasProperty("_SkyTint")) _proceduralSkyMat.SetColor("_SkyTint", skyColor);
+                if (_proceduralSkyMat.HasProperty("_GroundColor")) _proceduralSkyMat.SetColor("_GroundColor", MaterialFactory.Hex(groundBounceHex));
+            }
+
+            if (_sunLight != null)
+            {
+                _sunLight.intensity = sunInt;
+                _sunLight.color = MaterialFactory.Hex(sunColorHex);
+                _sunLight.transform.rotation = Quaternion.Euler(sunPitch, -35f + (h - 6f) * 5f, 0f);
+            }
+
             for (int i = 0; i < _nightLights.Count; i++)
             {
-                if (_nightLights[i] != null) _nightLights[i].intensity = nightFactor * 2.1f;
+                if (_nightLights[i] != null) _nightLights[i].intensity = nightFactor * 2.2f;
             }
 
             bool raining = state.weather == WeatherType.Hujan;

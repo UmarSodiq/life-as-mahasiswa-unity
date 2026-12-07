@@ -4,28 +4,82 @@ using UnityEngine.UI;
 
 namespace LifeAsMahasiswa.UI
 {
+    public class StatBarHandle
+    {
+        public RectTransform fillRect;
+        public Text valueText;
+        public string prefix;
+    }
+
     public static class UiFactory
     {
-        public static readonly Color CreamBg = new Color(0.99f, 0.96f, 0.91f, 0.97f);
+        public static readonly Color CreamBg = new Color(0.99f, 0.96f, 0.91f, 0.98f);
         public static readonly Color CardBg = new Color(1.00f, 0.99f, 0.96f, 1.00f);
-        public static readonly Color SoftCardBg = new Color(0.94f, 0.96f, 0.97f, 1.00f);
+        public static readonly Color SoftCardBg = new Color(0.94f, 0.96f, 0.98f, 1.00f);
         public static readonly Color DarkInk = new Color(0.14f, 0.10f, 0.08f, 1.00f);
         public static readonly Color MutedInk = new Color(0.38f, 0.31f, 0.27f, 1.00f);
-        public static readonly Color Terracotta = new Color(0.78f, 0.35f, 0.20f, 1.00f);
-        public static readonly Color Teal = new Color(0.17f, 0.48f, 0.47f, 1.00f);
-        public static readonly Color GreenBtn = new Color(0.16f, 0.54f, 0.29f, 1.00f);
-        public static readonly Color Gold = new Color(0.85f, 0.61f, 0.15f, 1.00f);
-        public static readonly Color DangerRed = new Color(0.76f, 0.21f, 0.21f, 1.00f);
-        public static readonly Color SlateBtn = new Color(0.32f, 0.35f, 0.40f, 1.00f);
+        public static readonly Color Terracotta = new Color(0.80f, 0.35f, 0.19f, 1.00f);
+        public static readonly Color Teal = new Color(0.16f, 0.49f, 0.48f, 1.00f);
+        public static readonly Color GreenBtn = new Color(0.15f, 0.56f, 0.30f, 1.00f);
+        public static readonly Color Gold = new Color(0.86f, 0.62f, 0.15f, 1.00f);
+        public static readonly Color DangerRed = new Color(0.78f, 0.21f, 0.21f, 1.00f);
+        public static readonly Color SlateBtn = new Color(0.30f, 0.34f, 0.40f, 1.00f);
 
-        private static Font _cachedFont;
+        private static Font _boldFont;
+        private static Font _regFont;
+        private static Sprite _cardSprite;
+        private static Sprite _btnSprite;
+        private static Sprite _pillSprite;
+        private static Sprite _circleSprite;
 
-        public static Font GetDefaultFont()
+        public static Font GetDefaultFont(bool bold = false)
         {
-            if (_cachedFont != null) return _cachedFont;
-            _cachedFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if (_cachedFont == null) _cachedFont = Resources.GetBuiltinResource<Font>("Arial.ttf");
-            return _cachedFont;
+            if (bold)
+            {
+                if (_boldFont == null) _boldFont = Resources.Load<Font>("Fonts/PlusJakartaSans-Bold");
+                if (_boldFont != null) return _boldFont;
+            }
+            if (_regFont == null) _regFont = Resources.Load<Font>("Fonts/PlusJakartaSans-Regular");
+            if (_regFont != null) return _regFont;
+
+            Font fallback = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (fallback == null) fallback = Resources.GetBuiltinResource<Font>("Arial.ttf");
+            return fallback;
+        }
+
+        private static Sprite LoadSlicedSprite(string resourcePath, ref Sprite cache, Vector4 border)
+        {
+            if (cache != null) return cache;
+            cache = Resources.Load<Sprite>(resourcePath);
+            if (cache == null)
+            {
+                Texture2D tex = Resources.Load<Texture2D>(resourcePath);
+                if (tex != null)
+                {
+                    cache = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, border);
+                }
+            }
+            return cache;
+        }
+
+        public static Sprite GetCardSprite()
+        {
+            return LoadSlicedSprite("UI/ui_card_rounded", ref _cardSprite, new Vector4(28f, 28f, 28f, 28f));
+        }
+
+        public static Sprite GetButtonSprite()
+        {
+            return LoadSlicedSprite("UI/ui_btn_rounded", ref _btnSprite, new Vector4(24f, 24f, 24f, 24f));
+        }
+
+        public static Sprite GetPillSprite()
+        {
+            return LoadSlicedSprite("UI/ui_pill", ref _pillSprite, new Vector4(24f, 0f, 24f, 0f));
+        }
+
+        public static Sprite GetCircleSprite()
+        {
+            return LoadSlicedSprite("UI/ui_circle", ref _circleSprite, Vector4.zero);
         }
 
         public static GameObject CreateCanvas(string name, int sortOrder, out RectTransform safeRoot)
@@ -54,13 +108,27 @@ namespace LifeAsMahasiswa.UI
             return go;
         }
 
-        public static RectTransform CreatePanel(Transform parent, string name, Color bgColor)
+        public static RectTransform CreatePanel(Transform parent, string name, Color bgColor, bool rounded = false, bool circle = false)
         {
             GameObject go = new GameObject(name);
             go.transform.SetParent(parent, false);
             RectTransform rt = go.AddComponent<RectTransform>();
             Image img = go.AddComponent<Image>();
             img.color = bgColor;
+            if (circle)
+            {
+                Sprite cs = GetCircleSprite();
+                if (cs != null) img.sprite = cs;
+            }
+            else if (rounded)
+            {
+                Sprite sp = GetCardSprite();
+                if (sp != null)
+                {
+                    img.sprite = sp;
+                    img.type = Image.Type.Sliced;
+                }
+            }
             return rt;
         }
 
@@ -76,11 +144,11 @@ namespace LifeAsMahasiswa.UI
             go.transform.SetParent(parent, false);
             go.AddComponent<RectTransform>();
             Text t = go.AddComponent<Text>();
-            t.font = GetDefaultFont();
+            t.font = GetDefaultFont(style == FontStyle.Bold);
             t.text = content;
             t.fontSize = fontSize;
             t.color = color;
-            t.fontStyle = style;
+            t.fontStyle = FontStyle.Normal;
             t.alignment = anchor;
             t.horizontalOverflow = HorizontalWrapMode.Wrap;
             t.verticalOverflow = VerticalWrapMode.Overflow;
@@ -114,6 +182,12 @@ namespace LifeAsMahasiswa.UI
 
             Image img = go.AddComponent<Image>();
             img.color = bgColor;
+            Sprite btnSp = GetButtonSprite();
+            if (btnSp != null)
+            {
+                img.sprite = btnSp;
+                img.type = Image.Type.Sliced;
+            }
 
             Button btn = go.AddComponent<Button>();
             ColorBlock cb = btn.colors;
@@ -129,8 +203,8 @@ namespace LifeAsMahasiswa.UI
             RectTransform trt = txt.rectTransform;
             trt.anchorMin = Vector2.zero;
             trt.anchorMax = Vector2.one;
-            trt.offsetMin = new Vector2(12f, 4f);
-            trt.offsetMax = new Vector2(-12f, -4f);
+            trt.offsetMin = new Vector2(14f, 4f);
+            trt.offsetMax = new Vector2(-14f, -4f);
 
             return btn;
         }
@@ -147,21 +221,23 @@ namespace LifeAsMahasiswa.UI
 
             Image bg = go.AddComponent<Image>();
             bg.color = Color.white;
+            Sprite sp = GetButtonSprite();
+            if (sp != null) { bg.sprite = sp; bg.type = Image.Type.Sliced; }
 
             InputField input = go.AddComponent<InputField>();
 
             Text ph = CreateText(go.transform, placeholderText, 24, new Color(0.55f, 0.50f, 0.45f), FontStyle.Italic, TextAnchor.MiddleLeft);
             ph.rectTransform.anchorMin = Vector2.zero;
             ph.rectTransform.anchorMax = Vector2.one;
-            ph.rectTransform.offsetMin = new Vector2(16f, 4f);
-            ph.rectTransform.offsetMax = new Vector2(-16f, -4f);
+            ph.rectTransform.offsetMin = new Vector2(18f, 4f);
+            ph.rectTransform.offsetMax = new Vector2(-18f, -4f);
 
             Text tx = CreateText(go.transform, initialText, 24, DarkInk, FontStyle.Bold, TextAnchor.MiddleLeft);
             tx.supportRichText = false;
             tx.rectTransform.anchorMin = Vector2.zero;
             tx.rectTransform.anchorMax = Vector2.one;
-            tx.rectTransform.offsetMin = new Vector2(16f, 4f);
-            tx.rectTransform.offsetMax = new Vector2(-16f, -4f);
+            tx.rectTransform.offsetMin = new Vector2(18f, 4f);
+            tx.rectTransform.offsetMax = new Vector2(-18f, -4f);
 
             input.placeholder = ph;
             input.textComponent = tx;
@@ -169,11 +245,53 @@ namespace LifeAsMahasiswa.UI
             return input;
         }
 
+        public static StatBarHandle CreateStatBar(Transform parent, string label, Color fillColor, float width = 220f)
+        {
+            GameObject root = new GameObject("Stat_" + label);
+            root.transform.SetParent(parent, false);
+            RectTransform rt = root.AddComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(width, 32f);
+            LayoutElement le = root.AddComponent<LayoutElement>();
+            le.minWidth = width;
+            le.preferredWidth = width;
+            le.minHeight = 32f;
+            le.preferredHeight = 32f;
+
+            Image bg = root.AddComponent<Image>();
+            bg.color = new Color(0.08f, 0.06f, 0.05f, 0.72f);
+            Sprite pill = GetPillSprite();
+            if (pill != null) { bg.sprite = pill; bg.type = Image.Type.Sliced; }
+
+            GameObject fillGo = new GameObject("Fill");
+            fillGo.transform.SetParent(root.transform, false);
+            RectTransform fillRt = fillGo.AddComponent<RectTransform>();
+            fillRt.anchorMin = new Vector2(0f, 0f);
+            fillRt.anchorMax = new Vector2(1f, 1f);
+            fillRt.offsetMin = new Vector2(3f, 3f);
+            fillRt.offsetMax = new Vector2(-3f, -3f);
+            Image fillImg = fillGo.AddComponent<Image>();
+            fillImg.color = fillColor;
+            if (pill != null) { fillImg.sprite = pill; fillImg.type = Image.Type.Sliced; }
+
+            Text txt = CreateText(root.transform, label + " 100%", 16, Color.white, FontStyle.Bold, TextAnchor.MiddleCenter);
+            Stretch(txt.rectTransform);
+
+            return new StatBarHandle { fillRect = fillRt, valueText = txt, prefix = label };
+        }
+
+        public static void UpdateStatBar(StatBarHandle bar, float pct)
+        {
+            if (bar == null) return;
+            float clamped = Mathf.Clamp01(pct / 100f);
+            bar.fillRect.anchorMax = new Vector2(Mathf.Max(0.06f, clamped), 1f);
+            bar.valueText.text = bar.prefix + " " + Mathf.RoundToInt(pct) + "%";
+        }
+
         public static RectTransform CreateScrollView(Transform parent, out ScrollRect scrollRect, float spacing = 12f, int padding = 12)
         {
             GameObject root = new GameObject("ScrollView");
             root.transform.SetParent(parent, false);
-            RectTransform rootRt = root.AddComponent<RectTransform>();
+            root.AddComponent<RectTransform>();
             LayoutElement le = root.AddComponent<LayoutElement>();
             le.flexibleHeight = 1f;
             le.flexibleWidth = 1f;
@@ -222,7 +340,7 @@ namespace LifeAsMahasiswa.UI
 
         public static RectTransform CreateCard(Transform parent, Color bgColor, float spacing = 8f, int padding = 16)
         {
-            RectTransform rt = CreatePanel(parent, "Card", bgColor);
+            RectTransform rt = CreatePanel(parent, "Card", bgColor, true);
             VerticalLayoutGroup vlg = rt.gameObject.AddComponent<VerticalLayoutGroup>();
             vlg.spacing = spacing;
             vlg.padding = new RectOffset(padding, padding, padding, padding);

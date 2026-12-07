@@ -46,6 +46,10 @@ namespace LifeAsMahasiswa.Core
             Screen.autorotateToPortrait = false;
             Screen.autorotateToPortraitUpsideDown = false;
             Application.targetFrameRate = 60;
+            QualitySettings.shadows = ShadowQuality.All;
+            QualitySettings.shadowResolution = ShadowResolution.High;
+            QualitySettings.shadowDistance = 55f;
+            QualitySettings.antiAliasing = 4;
 
             EnsureEventSystem();
             _audio = gameObject.GetComponent<ProceduralAudioManager>();
@@ -78,7 +82,7 @@ namespace LifeAsMahasiswa.Core
                 _mainCam = camGo.AddComponent<Camera>();
                 camGo.AddComponent<AudioListener>();
             }
-            _mainCam.clearFlags = CameraClearFlags.SolidColor;
+            _mainCam.clearFlags = CameraClearFlags.Skybox;
             _mainCam.nearClipPlane = 0.3f;
             _mainCam.farClipPlane = 140f;
             _cameraCtrl = _mainCam.gameObject.GetComponent<IsometricCameraController>();

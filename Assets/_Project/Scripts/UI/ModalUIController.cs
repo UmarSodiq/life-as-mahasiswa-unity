@@ -58,7 +58,7 @@ namespace LifeAsMahasiswa.UI
             RectTransform dim = UiFactory.CreatePanel(_safeRoot, "Dim", new Color(0f, 0f, 0f, 0.60f));
             UiFactory.Stretch(dim);
 
-            _window = UiFactory.CreatePanel(dim, "ModalCard", UiFactory.CreamBg);
+            _window = UiFactory.CreatePanel(dim, "ModalCard", UiFactory.CreamBg, true);
             _window.anchorMin = new Vector2(0.10f, 0.08f);
             _window.anchorMax = new Vector2(0.90f, 0.92f);
             _window.offsetMin = Vector2.zero;
