@@ -258,7 +258,11 @@ namespace LifeAsMahasiswa.World
                 if (st2 != null) st2.transform.localPosition = new Vector3(w * 0.34f + 0.68f, 0f, d * 0.5f + 1.25f);
             }
 
-            RegisterInteractable(interactables, g, meta);
+            // Place interaction trigger right in front of the entrance door so wide campus/shop buildings are always reachable
+            GameObject interactAnchor = new GameObject("InteractAnchor");
+            interactAnchor.transform.SetParent(g.transform, false);
+            interactAnchor.transform.localPosition = new Vector3(0f, 0f, d * 0.5f + 0.65f);
+            RegisterInteractable(interactables, interactAnchor, meta);
             AddCollider(colliders, x, z, w, d + 0.35f);
         }
 

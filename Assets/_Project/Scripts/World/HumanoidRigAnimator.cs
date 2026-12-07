@@ -151,39 +151,39 @@ namespace LifeAsMahasiswa.World
             }
 
             // Legs: downward limbs swing FORWARD with NEGATIVE angle around character right (+X)
-            float legSwing = sWalk * 30f * _moveBlend;
-            float kneeL = Mathf.Max(0f, -cWalk) * 36f * _moveBlend;
-            float kneeR = Mathf.Max(0f, cWalk) * 36f * _moveBlend;
+            float legSwing = sWalk * 24f * _moveBlend;
+            float kneeL = Mathf.Max(0f, -cWalk) * 26f * _moveBlend;
+            float kneeR = Mathf.Max(0f, cWalk) * 26f * _moveBlend;
 
             if (_upperLegL != null) ApplyCharRot(_upperLegL, _upperLegLRestRot, Vector3.right, -legSwing);
             if (_lowerLegL != null) ApplyCharRot(_lowerLegL, _lowerLegLRestRot, Vector3.right, kneeL);
             if (_upperLegR != null) ApplyCharRot(_upperLegR, _upperLegRRestRot, Vector3.right, legSwing);
             if (_lowerLegR != null) ApplyCharRot(_lowerLegR, _lowerLegRRestRot, Vector3.right, kneeR);
 
-            // Arms: first relax out of T-pose, then apply swing or box-carry raise
+            // Arms: smoothly swing while walking or lift forward when carrying a furniture box
             if (_upperArmL != null)
             {
                 Quaternion qRelax = CharSpaceDelta(_upperArmL, _relaxAxisL, _relaxDegL);
-                float pitchL = isCarrying ? -50f : (legSwing * 0.72f + breath * 2.2f);
+                float pitchL = isCarrying ? -46f : (legSwing * 0.65f + breath * 1.8f);
                 Quaternion qSwing = CharSpaceDelta(_upperArmL, Vector3.right, pitchL);
                 _upperArmL.localRotation = qSwing * qRelax * _upperArmLRestRot;
             }
             if (_lowerArmL != null)
             {
-                float elbowL = isCarrying ? -38f : (-10f - Mathf.Max(0f, -sWalk) * 14f * _moveBlend);
+                float elbowL = isCarrying ? -32f : (-6f - Mathf.Max(0f, -sWalk) * 10f * _moveBlend);
                 ApplyCharRot(_lowerArmL, _lowerArmLRestRot, Vector3.right, elbowL);
             }
 
             if (_upperArmR != null)
             {
                 Quaternion qRelax = CharSpaceDelta(_upperArmR, _relaxAxisR, _relaxDegR);
-                float pitchR = isCarrying ? -50f : (-legSwing * 0.72f - breath * 2.2f);
+                float pitchR = isCarrying ? -46f : (-legSwing * 0.65f - breath * 1.8f);
                 Quaternion qSwing = CharSpaceDelta(_upperArmR, Vector3.right, pitchR);
                 _upperArmR.localRotation = qSwing * qRelax * _upperArmRRestRot;
             }
             if (_lowerArmR != null)
             {
-                float elbowR = isCarrying ? -38f : (-10f - Mathf.Max(0f, sWalk) * 14f * _moveBlend);
+                float elbowR = isCarrying ? -32f : (-6f - Mathf.Max(0f, sWalk) * 10f * _moveBlend);
                 ApplyCharRot(_lowerArmR, _lowerArmRRestRot, Vector3.right, elbowR);
             }
         }
