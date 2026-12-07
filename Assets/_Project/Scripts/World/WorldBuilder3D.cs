@@ -222,11 +222,11 @@ namespace LifeAsMahasiswa.World
 
             // Ground, sidewalk & road (tagged Ground for tap-to-walk)
             GameObject ground = MaterialFactory.CreateBox(root, "GroundGrass", new Vector3(6f, -0.05f, 5f), new Vector3(92f, 0.08f, 54f), 0x678F4B, 0.05f, false);
-            ground.tag = "Ground";
+            ground.AddComponent<WalkableGround>();
             GameObject sidewalk = MaterialFactory.CreateBox(root, "Sidewalk", new Vector3(6f, 0.0f, 5.1f), new Vector3(78f, 0.03f, 5.2f), 0xD5BEA4, 0.1f, false);
-            sidewalk.tag = "Ground";
+            sidewalk.AddComponent<WalkableGround>();
             GameObject road = MaterialFactory.CreateBox(root, "Road", new Vector3(6f, 0.002f, 10.7f), new Vector3(78f, 0.03f, 5.6f), 0x3B3D42, 0.1f, false);
-            road.tag = "Ground";
+            road.AddComponent<WalkableGround>();
 
             // Trotoar belang
             float[] kerbZs = { 7.78f, 13.62f };
@@ -253,7 +253,7 @@ namespace LifeAsMahasiswa.World
 
             // KAMAR KOS 3D
             GameObject roomFloor = MaterialFactory.CreateBox(root, "RoomFloor", new Vector3(0f, 0.01f, -0.15f), new Vector3(6.0f, 0.03f, 5.3f), 0xEFE2CB, 0.18f, false);
-            roomFloor.tag = "Ground";
+            roomFloor.AddComponent<WalkableGround>();
             MaterialFactory.CreateBox(root, "KosPorch", new Vector3(0f, 0.008f, 4.3f), new Vector3(7.2f, 0.08f, 3.6f), 0xD4C3AA);
 
             int wallColor = 0xF4EAD8;
@@ -457,9 +457,9 @@ namespace LifeAsMahasiswa.World
             List<InteractableTarget> ints = _campusInteractables;
 
             GameObject lawn = MaterialFactory.CreateBox(root, "CampusLawn", new Vector3(0f, -0.05f, 0f), new Vector3(58f, 0.08f, 44f), 0x57884A, 0.05f, false);
-            lawn.tag = "Ground";
+            lawn.AddComponent<WalkableGround>();
             GameObject plaza = MaterialFactory.CreateBox(root, "CampusPlaza", new Vector3(0f, 0.0f, 0f), new Vector3(34f, 0.03f, 22f), 0xD7CAB6, 0.12f, false);
-            plaza.tag = "Ground";
+            plaza.AddComponent<WalkableGround>();
 
             // Gerbang Joglo
             GameObject gateGroup = new GameObject("CampusGate");

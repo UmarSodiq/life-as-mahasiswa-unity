@@ -83,6 +83,7 @@ jobs:
           buildName: LifeAsMahasiswa
           androidExportType: ${{ (inputs.build_format == 'aab') && 'androidAppBundle' || 'androidPackage' }}
           buildMethod: LifeAsMahasiswa.Editor.LifeAsMahasiswaEditorTools.BuildFromCloudCI
+          allowDirtyBuild: true
 
       - name: Upload Android Build Artifact
         uses: actions/upload-artifact@v4

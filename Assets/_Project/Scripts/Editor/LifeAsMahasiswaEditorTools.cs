@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -50,45 +51,81 @@ namespace LifeAsMahasiswa.Editor
         /// </summary>
         public static void BuildFromCloudCI()
         {
-            string buildPath = GetArg("-customBuildPath");
-            if (string.IsNullOrEmpty(buildPath))
+            try
             {
-                buildPath = "build/Android/LifeAsMahasiswa.apk";
+                string buildPath = GetArg("-customBuildPath");
+                string buildName = GetArg("-customBuildName");
+                bool hasAabFlag = HasArg("-androidAppBundle");
+                bool isAab = hasAabFlag || (!string.IsNullOrEmpty(buildPath) && buildPath.EndsWith(".aab", StringComparison.OrdinalIgnoreCase));
+
+                if (string.IsNullOrEmpty(buildPath))
+                {
+                    string file = string.IsNullOrEmpty(buildName) ? "LifeAsMahasiswa" : buildName;
+                    buildPath = "build/Android/" + file + (isAab ? ".aab" : ".apk");
+                }
+                else if (!buildPath.EndsWith(".apk", StringComparison.OrdinalIgnoreCase) && !buildPath.EndsWith(".aab", StringComparison.OrdinalIgnoreCase))
+                {
+                    string file = string.IsNullOrEmpty(buildName) ? "LifeAsMahasiswa" : buildName;
+                    buildPath = Path.Combine(buildPath, file + (isAab ? ".aab" : ".apk"));
+                }
+
+                EnsureSceneAndSettings(isAab);
+                ConfigureKeystoreFromEnv();
+                AssetDatabase.SaveAssets();
+
+                if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
+                {
+                    EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
+                }
+
+                string dir = Path.GetDirectoryName(buildPath);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+
+                BuildPlayerOptions opts = new BuildPlayerOptions
+                {
+                    scenes = new string[] { ScenePath },
+                    locationPathName = buildPath,
+                    target = BuildTarget.Android,
+                    options = BuildOptions.None
+                };
+
+                BuildReport report = BuildPipeline.BuildPlayer(opts);
+                if (report.summary.result != BuildResult.Succeeded)
+                {
+                    LogReportErrors(report);
+                    Debug.LogError("[Life as Mahasiswa] Cloud CI build failed: " + report.summary.result);
+                    EditorApplication.Exit(1);
+                    return;
+                }
+
+                Debug.Log("[Life as Mahasiswa] Cloud CI build SUCCEEDED: " + buildPath + " (" + (report.summary.totalSize / (1024f * 1024f)).ToString("0.0") + " MB)");
+                EditorApplication.Exit(0);
             }
-
-            bool hasAabFlag = HasArg("-androidAppBundle");
-            bool isAab = hasAabFlag || buildPath.EndsWith(".aab", StringComparison.OrdinalIgnoreCase);
-
-            EnsureSceneAndSettings(isAab);
-            ConfigureKeystoreFromEnv();
-            AssetDatabase.SaveAssets();
-
-            if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
+            catch (Exception ex)
             {
-                EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
+                Debug.LogException(ex);
+                EditorApplication.Exit(1);
             }
+        }
 
-            string dir = Path.GetDirectoryName(buildPath);
-            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+        private static void LogReportErrors(BuildReport report)
+        {
+            if (report == null || report.steps == null) return;
+            for (int s = 0; s < report.steps.Length; s++)
             {
-                Directory.CreateDirectory(dir);
+                BuildStep step = report.steps[s];
+                if (step.messages == null) continue;
+                for (int m = 0; m < step.messages.Length; m++)
+                {
+                    if (step.messages[m].type == LogType.Error || step.messages[m].type == LogType.Exception)
+                    {
+                        Debug.LogError("[BuildStep " + step.name + "] " + step.messages[m].content);
+                    }
+                }
             }
-
-            BuildPlayerOptions opts = new BuildPlayerOptions
-            {
-                scenes = new string[] { ScenePath },
-                locationPathName = buildPath,
-                target = BuildTarget.Android,
-                options = BuildOptions.None
-            };
-
-            BuildReport report = BuildPipeline.BuildPlayer(opts);
-            if (report.summary.result != BuildResult.Succeeded)
-            {
-                throw new Exception("[Life as Mahasiswa] Cloud CI build failed: " + report.summary.result);
-            }
-
-            Debug.Log("[Life as Mahasiswa] Cloud CI build SUCCEEDED: " + buildPath + " (" + (report.summary.totalSize / (1024f * 1024f)).ToString("0.0") + " MB)");
         }
 
         private static void EnsureSceneAndSettings(bool buildAppBundle)
@@ -119,7 +156,7 @@ namespace LifeAsMahasiswa.Editor
         {
             PlayerSettings.companyName = "JogjaIndieStudio";
             PlayerSettings.productName = "Life as Mahasiswa";
-            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.jogjaindie.lifeasmahasiswa");
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.jogjaindie.lifeasmahasiswa");
             PlayerSettings.bundleVersion = "1.0.0";
             PlayerSettings.Android.bundleVersionCode = 1;
 
@@ -129,7 +166,7 @@ namespace LifeAsMahasiswa.Editor
             PlayerSettings.allowedAutorotateToPortrait = false;
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
 
-            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
@@ -214,6 +251,7 @@ namespace LifeAsMahasiswa.Editor
             }
             else
             {
+                LogReportErrors(report);
                 Debug.LogError("[Life as Mahasiswa] Build GAGAL: " + report.summary.result);
             }
         }

@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -63,7 +62,7 @@ namespace LifeAsMahasiswa.Core
 
         private void EnsureEventSystem()
         {
-            if (Object.FindObjectOfType<EventSystem>() != null) return;
+            if (UnityEngine.Object.FindFirstObjectByType<EventSystem>() != null) return;
             GameObject es = new GameObject("EventSystem");
             es.AddComponent<EventSystem>();
             es.AddComponent<StandaloneInputModule>();
@@ -99,7 +98,7 @@ namespace LifeAsMahasiswa.Core
 
         private Light FindFirstDirectionalLight()
         {
-            Light[] lights = Object.FindObjectsOfType<Light>();
+            Light[] lights = UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.None);
             for (int i = 0; i < lights.Length; i++)
             {
                 if (lights[i].type == LightType.Directional) return lights[i];
@@ -323,7 +322,7 @@ namespace LifeAsMahasiswa.Core
                 Ray ray = _mainCam.ScreenPointToRay(Input.mousePosition);
                 if (Physics.Raycast(ray, out RaycastHit hit, 120f))
                 {
-                    if (hit.collider != null && hit.collider.CompareTag("Ground"))
+                    if (hit.collider != null && hit.collider.GetComponent<WalkableGround>() != null)
                     {
                         _player.SetWalkTarget(hit.point);
                     }
@@ -414,7 +413,7 @@ namespace LifeAsMahasiswa.Core
             _carryingSourceUid = sourceUid;
             _placementRotY = startRotY;
 
-            if (_ghostObj != null) Object.Destroy(_ghostObj);
+            if (_ghostObj != null) UnityEngine.Object.Destroy(_ghostObj);
             _ghostObj = FurnitureBuilder3D.BuildGhost(itemId);
             _ghostObj.SetActive(false);
         }
@@ -430,7 +429,7 @@ namespace LifeAsMahasiswa.Core
         {
             if (!_carryingBox)
             {
-                if (_ghostObj != null) { Object.Destroy(_ghostObj); _ghostObj = null; }
+                if (_ghostObj != null) { UnityEngine.Object.Destroy(_ghostObj); _ghostObj = null; }
                 return;
             }
             // Return as delivery box on porch
@@ -440,7 +439,7 @@ namespace LifeAsMahasiswa.Core
                 GameSimulation.SaveGameState(_state);
             }
             _carryingBox = false;
-            if (_ghostObj != null) { Object.Destroy(_ghostObj); _ghostObj = null; }
+            if (_ghostObj != null) { UnityEngine.Object.Destroy(_ghostObj); _ghostObj = null; }
             _audio.PlayClick();
             _hud.ShowToast("Kardus dikembalikan ke teras kos.", "info");
         }
@@ -495,7 +494,7 @@ namespace LifeAsMahasiswa.Core
 
             FurnitureSpec spec = GameCatalog.GetFurnitureSpec(_carryingItemId);
             _carryingBox = false;
-            if (_ghostObj != null) { Object.Destroy(_ghostObj); _ghostObj = null; }
+            if (_ghostObj != null) { UnityEngine.Object.Destroy(_ghostObj); _ghostObj = null; }
             _audio.PlaySuccess();
             _hud.ShowToast(spec.name + " berhasil dipasang di kamar!", "success");
             GameSimulation.SaveGameState(_state);

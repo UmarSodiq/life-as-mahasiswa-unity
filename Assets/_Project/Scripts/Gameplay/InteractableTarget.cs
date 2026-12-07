@@ -7,4 +7,8 @@ namespace LifeAsMahasiswa.Gameplay
     {
         public InteractableMeta Meta = new InteractableMeta();
     }
+
+    public class WalkableGround : MonoBehaviour
+    {
+    }
 }
