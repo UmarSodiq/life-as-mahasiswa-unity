@@ -123,6 +123,7 @@ namespace LifeAsMahasiswa.Editor
             ConfigureTexturesInFolder("Assets/Resources/Textures", TextureWrapMode.Repeat);
             ConfigureTexturesInFolder("Assets/Resources/Signs", TextureWrapMode.Clamp);
             IncludeRuntimeShaders();
+            EnsureReferenceMaterials();
             AssetDatabase.Refresh();
         }
 
@@ -198,18 +199,10 @@ namespace LifeAsMahasiswa.Editor
 
             string[] wantedShaders =
             {
-                "Standard",
                 "Unlit/Texture",
                 "Unlit/Color",
                 "Skybox/Procedural",
-                "Sprites/Default",
-                "glTF/PbrMetallicRoughness",
-                "glTF/PbrSpecularGlossiness",
-                "glTF/Unlit",
-                "Shader Graphs/glTF-pbrMetallicRoughness",
-                "Shader Graphs/glTF-unlit",
-                "Universal Render Pipeline/Lit",
-                "Universal Render Pipeline/Unlit"
+                "Sprites/Default"
             };
 
             for (int i = 0; i < wantedShaders.Length; i++)
@@ -225,6 +218,39 @@ namespace LifeAsMahasiswa.Editor
             }
 
             so.ApplyModifiedProperties();
+            AssetDatabase.SaveAssets();
+        }
+
+        private static void EnsureReferenceMaterials()
+        {
+            string matDir = "Assets/Resources/Materials";
+            if (!Directory.Exists(matDir)) Directory.CreateDirectory(matDir);
+
+            Shader std = Shader.Find("Standard");
+            if (std == null) return;
+
+            string opaquePath = matDir + "/StandardOpaqueRef.mat";
+            if (!File.Exists(opaquePath))
+            {
+                Material op = new Material(std);
+                op.color = Color.white;
+                AssetDatabase.CreateAsset(op, opaquePath);
+            }
+
+            string transPath = matDir + "/StandardTransRef.mat";
+            if (!File.Exists(transPath))
+            {
+                Material tr = new Material(std);
+                tr.SetFloat("_Mode", 3f);
+                tr.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                tr.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                tr.SetInt("_ZWrite", 0);
+                tr.DisableKeyword("_ALPHATEST_ON");
+                tr.EnableKeyword("_ALPHABLEND_ON");
+                tr.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                tr.renderQueue = 3000;
+                AssetDatabase.CreateAsset(tr, transPath);
+            }
             AssetDatabase.SaveAssets();
         }
 
