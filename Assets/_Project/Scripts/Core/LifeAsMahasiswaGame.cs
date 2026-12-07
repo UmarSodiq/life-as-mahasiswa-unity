@@ -48,7 +48,8 @@ namespace LifeAsMahasiswa.Core
             Application.targetFrameRate = 60;
             QualitySettings.shadows = ShadowQuality.All;
             QualitySettings.shadowResolution = ShadowResolution.High;
-            QualitySettings.shadowDistance = 55f;
+            QualitySettings.shadowCascades = 2;
+            QualitySettings.shadowDistance = 58f;
             QualitySettings.antiAliasing = 4;
 
             EnsureEventSystem();
@@ -57,6 +58,7 @@ namespace LifeAsMahasiswa.Core
 
             SetupCameraAndLight();
             _world = new WorldBuilder3D(FindFirstDirectionalLight());
+            _world.ApplyTitlePreviewLighting(_mainCam);
             SetupPlayer();
             SetupUI();
 
@@ -83,7 +85,8 @@ namespace LifeAsMahasiswa.Core
                 camGo.AddComponent<AudioListener>();
             }
             _mainCam.clearFlags = CameraClearFlags.Skybox;
-            _mainCam.nearClipPlane = 0.3f;
+            _mainCam.allowHDR = true;
+            _mainCam.nearClipPlane = 0.25f;
             _mainCam.farClipPlane = 140f;
             _cameraCtrl = _mainCam.gameObject.GetComponent<IsometricCameraController>();
             if (_cameraCtrl == null) _cameraCtrl = _mainCam.gameObject.AddComponent<IsometricCameraController>();
@@ -210,13 +213,25 @@ namespace LifeAsMahasiswa.Core
 
         private void OnStateChanged()
         {
-            if (_state == null) return;
+            if (_state == null)
+            {
+                if (_player != null) _player.TickIdle(dt, false);
+                if (_world != null) _world.TickNpcIdle(dt, _mainCam);
+                if (_cameraCtrl != null) _cameraCtrl.HandleTouchAndMouseCamera(dt, true);
+                return;
+            }
             GameSimulation.SaveGameState(_state);
         }
 
         private void CycleSpeed()
         {
-            if (_state == null) return;
+            if (_state == null)
+            {
+                if (_player != null) _player.TickIdle(dt, false);
+                if (_world != null) _world.TickNpcIdle(dt, _mainCam);
+                if (_cameraCtrl != null) _cameraCtrl.HandleTouchAndMouseCamera(dt, true);
+                return;
+            }
             _audio.PlayClick();
             _timeMultiplier = _timeMultiplier == 1 ? 2 : (_timeMultiplier == 2 ? 0 : 1);
             _hud.ShowToast(_timeMultiplier == 0 ? "Waktu dijeda (Pause)" : ("Kecepatan waktu: " + _timeMultiplier + "x"), "info");
@@ -228,7 +243,13 @@ namespace LifeAsMahasiswa.Core
             _hud.TickToast(dt);
             _modal.Tick(dt);
 
-            if (_state == null) return;
+            if (_state == null)
+            {
+                if (_player != null) _player.TickIdle(dt, false);
+                if (_world != null) _world.TickNpcIdle(dt, _mainCam);
+                if (_cameraCtrl != null) _cameraCtrl.HandleTouchAndMouseCamera(dt, true);
+                return;
+            }
 
             HandleGlobalHotkeys();
 

@@ -7,16 +7,45 @@ namespace LifeAsMahasiswa.World
 {
     public static class ModelLibrary
     {
-        private static readonly Dictionary<string, GameObject> _prefabCache = new Dictionary<string, GameObject>();
+        private static bool _registryLoaded;
+        private static readonly Dictionary<string, GameObject> _prefabCache = new Dictionary<string, GameObject>(StringComparer.OrdinalIgnoreCase);
+
+        private static void EnsureRegistryLoaded()
+        {
+            if (_registryLoaded) return;
+            _registryLoaded = true;
+
+            ModelRegistry reg = Resources.Load<ModelRegistry>("ModelRegistry");
+            if (reg != null && reg.entries != null)
+            {
+                for (int i = 0; i < reg.entries.Count; i++)
+                {
+                    ModelRegistryEntry e = reg.entries[i];
+                    if (!string.IsNullOrEmpty(e.key) && e.prefab != null)
+                    {
+                        string norm = e.key.Replace('\\', '/');
+                        _prefabCache[norm] = e.prefab;
+                    }
+                }
+                Debug.Log("[ModelLibrary] Loaded ModelRegistry with " + _prefabCache.Count + " baked 3D prefabs.");
+            }
+            else
+            {
+                Debug.LogWarning("[ModelLibrary] ModelRegistry not found in Resources!");
+            }
+        }
 
         public static GameObject LoadPrefab(string resourceSubPath)
         {
             if (string.IsNullOrEmpty(resourceSubPath)) return null;
-            if (_prefabCache.TryGetValue(resourceSubPath, out GameObject cached)) return cached;
+            EnsureRegistryLoaded();
 
-            GameObject prefab = Resources.Load<GameObject>("Models/" + resourceSubPath);
-            _prefabCache[resourceSubPath] = prefab;
-            return prefab;
+            string norm = resourceSubPath.Replace('\\', '/');
+            if (_prefabCache.TryGetValue(norm, out GameObject cached)) return cached;
+
+            GameObject fallback = Resources.Load<GameObject>("Models/" + norm);
+            if (fallback != null) _prefabCache[norm] = fallback;
+            return fallback;
         }
 
         public static GameObject InstantiateFitted(
@@ -32,7 +61,14 @@ namespace LifeAsMahasiswa.World
             GameObject holder = new GameObject("M_" + resourceSubPath.Replace("/", "_"));
             holder.transform.SetParent(parent, false);
             holder.transform.localPosition = Vector3.zero;
-            holder.transform.localRotation = Quaternion.Euler(0f, rotYDeg, 0f);
+            holder.transform.localRotation = Quaternion.identity;
+            holder.transform.localScale = Vector3.one;
+
+            // Temporarily detach to world origin with zero rotation for exact axis-aligned bounds measurement
+            Transform savedParent = holder.transform.parent;
+            holder.transform.SetParent(null, false);
+            holder.transform.position = Vector3.zero;
+            holder.transform.rotation = Quaternion.identity;
 
             GameObject inst = UnityEngine.Object.Instantiate(prefab, holder.transform, false);
             inst.transform.localPosition = Vector3.zero;
@@ -42,19 +78,32 @@ namespace LifeAsMahasiswa.World
             Renderer[] renderers = inst.GetComponentsInChildren<Renderer>(true);
             if (renderers.Length > 0)
             {
-                Bounds b = renderers[0].bounds;
+                bool hasBounds = false;
+                Bounds b = new Bounds(Vector3.zero, Vector3.zero);
                 for (int i = 0; i < renderers.Length; i++)
                 {
                     Renderer r = renderers[i];
                     r.shadowCastingMode = ShadowCastingMode.On;
                     r.receiveShadows = true;
-                    b.Encapsulate(r.bounds);
+                    if (r is SkinnedMeshRenderer smr)
+                    {
+                        smr.updateWhenOffscreen = true;
+                    }
+                    if (!hasBounds)
+                    {
+                        b = r.bounds;
+                        hasBounds = true;
+                    }
+                    else
+                    {
+                        b.Encapsulate(r.bounds);
+                    }
                 }
 
                 Vector3 sz = b.size;
-                float sx = sz.x > 0.001f ? targetSize.x / sz.x : 1f;
-                float sy = sz.y > 0.001f ? targetSize.y / sz.y : 1f;
-                float szScale = sz.z > 0.001f ? targetSize.z / sz.z : 1f;
+                float sx = sz.x > 0.0005f ? targetSize.x / sz.x : 1f;
+                float sy = sz.y > 0.0005f ? targetSize.y / sz.y : 1f;
+                float szScale = sz.z > 0.0005f ? targetSize.z / sz.z : 1f;
 
                 if (uniformScale)
                 {
@@ -66,14 +115,19 @@ namespace LifeAsMahasiswa.World
                     inst.transform.localScale = new Vector3(sx, sy, szScale);
                 }
 
-                // Recompute bounds after scaling and anchor bottom-center to holder origin (0,0,0)
+                // Recompute bounds in world space at origin and anchor bottom-center to (0,0,0)
                 Bounds nb = renderers[0].bounds;
                 for (int i = 1; i < renderers.Length; i++) nb.Encapsulate(renderers[i].bounds);
 
-                Vector3 worldDelta = holder.transform.position - new Vector3(nb.center.x, nb.min.y, nb.center.z);
-                inst.transform.position += worldDelta;
+                Vector3 delta = new Vector3(-nb.center.x, -nb.min.y, -nb.center.z);
+                inst.transform.position += delta;
             }
 
+            // Re-attach cleanly to target parent and apply desired Y rotation
+            holder.transform.SetParent(savedParent, false);
+            holder.transform.localPosition = Vector3.zero;
+            holder.transform.localRotation = Quaternion.Euler(0f, rotYDeg, 0f);
+            holder.transform.localScale = Vector3.one;
             return holder;
         }
 

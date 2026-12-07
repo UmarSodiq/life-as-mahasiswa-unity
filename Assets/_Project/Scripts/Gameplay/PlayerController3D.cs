@@ -10,43 +10,44 @@ namespace LifeAsMahasiswa.Gameplay
 
         private GameObject _maleModel;
         private GameObject _femaleModel;
-        private Animation _maleAnim;
-        private Animation _femaleAnim;
+        private HumanoidRigAnimator _maleRig;
+        private HumanoidRigAnimator _femaleRig;
         private GameObject _heldBox;
-        private float _walkPhase;
 
         private bool _hasWalkTarget;
         private Vector3 _walkTarget;
 
         public void BuildAvatar(Honorific honorific)
         {
-            MaterialFactory.CreateCylinder(transform, "Shadow", new Vector3(0f, 0.015f, 0f), new Vector3(0.76f, 0.01f, 0.76f), 0x000000, 0.1f, true, 0.26f);
+            MaterialFactory.CreateCylinder(transform, "Shadow", new Vector3(0f, 0.015f, 0f), new Vector3(0.72f, 0.01f, 0.72f), 0x000000, 0.1f, true, 0.24f);
 
-            _maleModel = ModelLibrary.InstantiateFitted("Characters/character-male-a", transform, new Vector3(0.95f, 1.72f, 0.95f), 0f, true);
+            _maleModel = ModelLibrary.InstantiateFitted("Characters/player-male", transform, new Vector3(1.15f, 1.76f, 1.15f), 0f, true);
             if (_maleModel != null)
             {
-                _maleAnim = _maleModel.GetComponentInChildren<Animation>(true);
+                _maleRig = _maleModel.AddComponent<HumanoidRigAnimator>();
+                _maleRig.Initialize(_maleModel.transform);
             }
             else
             {
                 _maleModel = BuildFallbackBody(0x265985);
             }
 
-            _femaleModel = ModelLibrary.InstantiateFitted("Characters/character-female-a", transform, new Vector3(0.95f, 1.68f, 0.95f), 0f, true);
+            _femaleModel = ModelLibrary.InstantiateFitted("Characters/player-female", transform, new Vector3(1.15f, 1.70f, 1.15f), 0f, true);
             if (_femaleModel != null)
             {
-                _femaleAnim = _femaleModel.GetComponentInChildren<Animation>(true);
+                _femaleRig = _femaleModel.AddComponent<HumanoidRigAnimator>();
+                _femaleRig.Initialize(_femaleModel.transform);
             }
             else
             {
                 _femaleModel = BuildFallbackBody(0x2B7A78);
             }
 
-            // Held cardboard box (Kenney 3D model)
+            // Held cardboard box (baked 3D model)
             _heldBox = new GameObject("HeldBox");
             _heldBox.transform.SetParent(transform, false);
-            _heldBox.transform.localPosition = new Vector3(0f, 0.85f, 0.48f);
-            GameObject boxM = ModelLibrary.InstantiateFitted("Furniture/cardboardBoxClosed", _heldBox.transform, new Vector3(0.46f, 0.38f, 0.46f), 0f, true);
+            _heldBox.transform.localPosition = new Vector3(0f, 0.96f, 0.48f);
+            GameObject boxM = ModelLibrary.InstantiateFitted("Furniture/cardboard-box", _heldBox.transform, new Vector3(0.46f, 0.38f, 0.46f), 0f, true);
             if (boxM == null)
             {
                 MaterialFactory.CreateBox(_heldBox.transform, "Carton", Vector3.zero, new Vector3(0.42f, 0.34f, 0.42f), 0xC79256);
@@ -136,34 +137,22 @@ namespace LifeAsMahasiswa.Gameplay
                 }
             }
 
-            Animate(dt, isMoving, carrying, state != null && state.honorific == Honorific.Mbak);
+            TickAnimation(dt, isMoving, carrying, state != null && state.honorific == Honorific.Mbak);
             return isMoving;
         }
 
-        private void Animate(float dt, bool isMoving, bool carrying, bool isMbak)
+        public void TickIdle(float dt, bool isMbak)
+        {
+            TickAnimation(dt, false, false, isMbak);
+        }
+
+        private void TickAnimation(float dt, bool isMoving, bool carrying, bool isMbak)
         {
             if (_heldBox != null) _heldBox.SetActive(carrying);
-
-            Animation activeAnim = isMbak ? _femaleAnim : _maleAnim;
-            GameObject activeModel = isMbak ? _femaleModel : _maleModel;
-
-            if (activeAnim != null)
+            HumanoidRigAnimator activeRig = isMbak ? _femaleRig : _maleRig;
+            if (activeRig != null)
             {
-                string clip = carrying ? "holding" : (isMoving ? "walk" : "idle");
-                ModelLibrary.PlayCharacterClip(activeAnim, clip, true);
-            }
-
-            if (activeModel != null)
-            {
-                if (isMoving)
-                {
-                    _walkPhase += dt * 11f;
-                    activeModel.transform.localPosition = new Vector3(0f, Mathf.Abs(Mathf.Sin(_walkPhase)) * 0.04f, 0f);
-                }
-                else
-                {
-                    activeModel.transform.localPosition = Vector3.Lerp(activeModel.transform.localPosition, Vector3.zero, Mathf.Clamp01(dt * 12f));
-                }
+                activeRig.ApplyPose(dt, isMoving, carrying, 0f);
             }
         }
     }

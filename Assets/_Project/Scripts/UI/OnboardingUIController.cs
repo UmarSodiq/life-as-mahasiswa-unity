@@ -24,7 +24,7 @@ namespace LifeAsMahasiswa.UI
             _onStartGame = onStartGame;
 
             _canvasGo = UiFactory.CreateCanvas("OnboardingCanvas", 50, out _safeRoot);
-            RectTransform backdrop = UiFactory.CreatePanel(_safeRoot, "Backdrop", new Color(0.11f, 0.08f, 0.06f, 0.90f));
+            RectTransform backdrop = UiFactory.CreatePanel(_safeRoot, "Backdrop", new Color(0.10f, 0.08f, 0.06f, 0.38f));
             UiFactory.Stretch(backdrop);
         }
 
@@ -37,7 +37,7 @@ namespace LifeAsMahasiswa.UI
         {
             SetVisible(true);
             UiFactory.ClearChildren(_safeRoot);
-            RectTransform backdrop = UiFactory.CreatePanel(_safeRoot, "Backdrop", new Color(0.11f, 0.08f, 0.06f, 0.92f));
+            RectTransform backdrop = UiFactory.CreatePanel(_safeRoot, "Backdrop", new Color(0.10f, 0.08f, 0.06f, 0.38f));
             UiFactory.Stretch(backdrop);
 
             RectTransform card = UiFactory.CreateCard(backdrop, UiFactory.CreamBg, 18f, 34);
@@ -75,7 +75,7 @@ namespace LifeAsMahasiswa.UI
         private void ShowPrologue(int slide)
         {
             UiFactory.ClearChildren(_safeRoot);
-            RectTransform backdrop = UiFactory.CreatePanel(_safeRoot, "Backdrop", new Color(0.11f, 0.08f, 0.06f, 0.92f));
+            RectTransform backdrop = UiFactory.CreatePanel(_safeRoot, "Backdrop", new Color(0.10f, 0.08f, 0.06f, 0.38f));
             UiFactory.Stretch(backdrop);
 
             string[] titles =
@@ -123,7 +123,7 @@ namespace LifeAsMahasiswa.UI
         private void ShowCharacterSetup()
         {
             UiFactory.ClearChildren(_safeRoot);
-            RectTransform backdrop = UiFactory.CreatePanel(_safeRoot, "Backdrop", new Color(0.11f, 0.08f, 0.06f, 0.92f));
+            RectTransform backdrop = UiFactory.CreatePanel(_safeRoot, "Backdrop", new Color(0.10f, 0.08f, 0.06f, 0.38f));
             UiFactory.Stretch(backdrop);
 
             RectTransform card = UiFactory.CreateCard(backdrop, UiFactory.CreamBg, 16f, 30);
@@ -191,7 +191,7 @@ namespace LifeAsMahasiswa.UI
         private void ShowKosSelection()
         {
             UiFactory.ClearChildren(_safeRoot);
-            RectTransform backdrop = UiFactory.CreatePanel(_safeRoot, "Backdrop", new Color(0.11f, 0.08f, 0.06f, 0.92f));
+            RectTransform backdrop = UiFactory.CreatePanel(_safeRoot, "Backdrop", new Color(0.10f, 0.08f, 0.06f, 0.38f));
             UiFactory.Stretch(backdrop);
 
             RectTransform window = UiFactory.CreatePanel(backdrop, "KosWindow", UiFactory.CreamBg, true);

@@ -22,8 +22,8 @@ namespace LifeAsMahasiswa.World
         private static Shader GetLitShader()
         {
             if (_litShader != null) return _litShader;
-            _litShader = Shader.Find("Universal Render Pipeline/Lit");
-            if (_litShader == null) _litShader = Shader.Find("Standard");
+            _litShader = Shader.Find("Standard");
+            if (_litShader == null) _litShader = Shader.Find("Universal Render Pipeline/Lit");
             if (_litShader == null) _litShader = Shader.Find("Sprites/Default");
             return _litShader;
         }
@@ -31,8 +31,8 @@ namespace LifeAsMahasiswa.World
         private static Shader GetUnlitColorShader()
         {
             if (_unlitColorShader != null) return _unlitColorShader;
-            _unlitColorShader = Shader.Find("Universal Render Pipeline/Unlit");
-            if (_unlitColorShader == null) _unlitColorShader = Shader.Find("Unlit/Color");
+            _unlitColorShader = Shader.Find("Unlit/Color");
+            if (_unlitColorShader == null) _unlitColorShader = Shader.Find("Universal Render Pipeline/Unlit");
             if (_unlitColorShader == null) _unlitColorShader = GetLitShader();
             return _unlitColorShader;
         }
@@ -70,7 +70,7 @@ namespace LifeAsMahasiswa.World
             return mat;
         }
 
-        public static Material GetTexturedLit(string textureResourcePath, Vector2 tiling, int tintHex = 0xFFFFFF, float smoothness = 0.15f)
+        public static Material GetTexturedLit(string textureResourcePath, Vector2 tiling, int tintHex = 0xFFFFFF, float smoothness = 0.14f, float bumpScale = 0.85f)
         {
             string key = "texlit_" + textureResourcePath + "_" + tiling.x.ToString("0.##") + "x" + tiling.y.ToString("0.##") + "_" + tintHex.ToString("X6");
             if (_cache.TryGetValue(key, out Material cached) && cached != null) return cached;
@@ -90,6 +90,18 @@ namespace LifeAsMahasiswa.World
                 mat.SetTexture("_BaseMap", tex);
                 mat.SetTextureScale("_BaseMap", tiling);
             }
+
+            // Bind matching PBR Normal Map automatically if present
+            Texture2D normalTex = LoadTexture(textureResourcePath + "_normal");
+            if (normalTex != null && mat.HasProperty("_BumpMap"))
+            {
+                normalTex.wrapMode = TextureWrapMode.Repeat;
+                mat.SetTexture("_BumpMap", normalTex);
+                mat.SetTextureScale("_BumpMap", tiling);
+                if (mat.HasProperty("_BumpScale")) mat.SetFloat("_BumpScale", bumpScale);
+                mat.EnableKeyword("_NORMALMAP");
+            }
+
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
             if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", smoothness);
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.02f);
@@ -170,7 +182,7 @@ namespace LifeAsMahasiswa.World
             Vector3 localPos,
             Vector3 size,
             int hexColor,
-            float smoothness = 0.18f,
+            float smoothness = 0.16f,
             bool removeCollider = true)
         {
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -196,7 +208,7 @@ namespace LifeAsMahasiswa.World
             string texturePath,
             Vector2 tiling,
             int tintHex = 0xFFFFFF,
-            float smoothness = 0.15f,
+            float smoothness = 0.14f,
             bool removeCollider = true)
         {
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -220,7 +232,7 @@ namespace LifeAsMahasiswa.World
             Vector3 localPos,
             Vector3 scale,
             int hexColor,
-            float smoothness = 0.25f,
+            float smoothness = 0.22f,
             bool transparent = false,
             float alpha = 1f)
         {
@@ -254,12 +266,12 @@ namespace LifeAsMahasiswa.World
             root.transform.localPosition = localPos;
             root.transform.localRotation = Quaternion.Euler(0f, rotY, 0f);
 
-            CreateBox(root.transform, "Frame", Vector3.zero, new Vector3(width + 0.10f, height + 0.10f, 0.06f), frameHex, 0.28f);
+            CreateBox(root.transform, "Frame", Vector3.zero, new Vector3(width + 0.10f, height + 0.10f, 0.07f), frameHex, 0.25f);
 
             GameObject face = GameObject.CreatePrimitive(PrimitiveType.Quad);
             face.name = "Face";
             face.transform.SetParent(root.transform, false);
-            face.transform.localPosition = new Vector3(0f, 0f, 0.036f);
+            face.transform.localPosition = new Vector3(0f, 0f, 0.042f);
             face.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
             face.transform.localScale = new Vector3(width, height, 1f);
             Collider col = face.GetComponent<Collider>();
@@ -288,7 +300,7 @@ namespace LifeAsMahasiswa.World
             root.transform.localRotation = Quaternion.Euler(0f, rotY, 0f);
 
             CreateBox(root.transform, "Frame", Vector3.zero, new Vector3(width + 0.08f, height + 0.08f, 0.05f), accentHex, 0.25f);
-            CreateBox(root.transform, "Board", new Vector3(0f, 0f, 0.02f), new Vector3(width, height, 0.04f), bgHex, 0.2f);
+            CreateBox(root.transform, "Board", new Vector3(0f, 0f, 0.015f), new Vector3(width, height, 0.04f), bgHex, 0.18f);
 
             Font font = Resources.Load<Font>("Fonts/PlusJakartaSans-Bold");
             if (font == null) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
@@ -296,30 +308,40 @@ namespace LifeAsMahasiswa.World
 
             GameObject titleGo = new GameObject("TitleText");
             titleGo.transform.SetParent(root.transform, false);
-            titleGo.transform.localPosition = new Vector3(0f, height * 0.16f, 0.055f);
+            titleGo.transform.localPosition = new Vector3(0f, height * 0.17f, 0.048f);
             titleGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
             TextMesh tmTitle = titleGo.AddComponent<TextMesh>();
             tmTitle.text = title;
             tmTitle.alignment = TextAlignment.Center;
             tmTitle.anchor = TextAnchor.MiddleCenter;
-            tmTitle.fontSize = 44;
-            tmTitle.characterSize = 0.042f * Mathf.Clamp(width / 3.5f, 0.55f, 1.25f);
+            tmTitle.fontSize = 48;
+            tmTitle.characterSize = 0.038f * Mathf.Clamp(width / 3.5f, 0.55f, 1.25f);
             tmTitle.fontStyle = FontStyle.Bold;
             tmTitle.color = Hex(textHex);
-            if (font != null) tmTitle.font = font;
+            if (font != null)
+            {
+                tmTitle.font = font;
+                MeshRenderer mrTitle = titleGo.GetComponent<MeshRenderer>();
+                if (mrTitle != null && font.material != null) mrTitle.sharedMaterial = font.material;
+            }
 
             GameObject subGo = new GameObject("SubText");
             subGo.transform.SetParent(root.transform, false);
-            subGo.transform.localPosition = new Vector3(0f, -height * 0.22f, 0.055f);
+            subGo.transform.localPosition = new Vector3(0f, -height * 0.21f, 0.048f);
             subGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
             TextMesh tmSub = subGo.AddComponent<TextMesh>();
             tmSub.text = subtitle;
             tmSub.alignment = TextAlignment.Center;
             tmSub.anchor = TextAnchor.MiddleCenter;
-            tmSub.fontSize = 30;
-            tmSub.characterSize = 0.032f * Mathf.Clamp(width / 3.5f, 0.55f, 1.25f);
+            tmSub.fontSize = 32;
+            tmSub.characterSize = 0.029f * Mathf.Clamp(width / 3.5f, 0.55f, 1.25f);
             tmSub.color = Hex(accentHex);
-            if (font != null) tmSub.font = font;
+            if (font != null)
+            {
+                tmSub.font = font;
+                MeshRenderer mrSub = subGo.GetComponent<MeshRenderer>();
+                if (mrSub != null && font.material != null) mrSub.sharedMaterial = font.material;
+            }
 
             return root;
         }

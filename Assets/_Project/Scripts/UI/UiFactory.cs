@@ -245,20 +245,20 @@ namespace LifeAsMahasiswa.UI
             return input;
         }
 
-        public static StatBarHandle CreateStatBar(Transform parent, string label, Color fillColor, float width = 220f)
+        public static StatBarHandle CreateStatBar(Transform parent, string label, Color fillColor, float width = 235f)
         {
             GameObject root = new GameObject("Stat_" + label);
             root.transform.SetParent(parent, false);
             RectTransform rt = root.AddComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(width, 32f);
+            rt.sizeDelta = new Vector2(width, 36f);
             LayoutElement le = root.AddComponent<LayoutElement>();
             le.minWidth = width;
             le.preferredWidth = width;
-            le.minHeight = 32f;
-            le.preferredHeight = 32f;
+            le.minHeight = 36f;
+            le.preferredHeight = 36f;
 
             Image bg = root.AddComponent<Image>();
-            bg.color = new Color(0.08f, 0.06f, 0.05f, 0.72f);
+            bg.color = new Color(0.08f, 0.06f, 0.05f, 0.78f);
             Sprite pill = GetPillSprite();
             if (pill != null) { bg.sprite = pill; bg.type = Image.Type.Sliced; }
 
@@ -275,6 +275,9 @@ namespace LifeAsMahasiswa.UI
 
             Text txt = CreateText(root.transform, label + " 100%", 16, Color.white, FontStyle.Bold, TextAnchor.MiddleCenter);
             Stretch(txt.rectTransform);
+            Shadow sh = txt.gameObject.AddComponent<Shadow>();
+            sh.effectColor = new Color(0f, 0f, 0f, 0.75f);
+            sh.effectDistance = new Vector2(1f, -1f);
 
             return new StatBarHandle { fillRect = fillRt, valueText = txt, prefix = label };
         }

@@ -9,12 +9,17 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using LifeAsMahasiswa.Core;
+using LifeAsMahasiswa.World;
 
 namespace LifeAsMahasiswa.Editor
 {
     public static class LifeAsMahasiswaEditorTools
     {
         private const string ScenePath = "Assets/_Project/Scenes/MainGame.unity";
+        private const string ArtModelsRoot = "Assets/_Project/Art/Models";
+        private const string GeneratedPrefabsRoot = "Assets/_Project/Generated/Prefabs";
+        private const string GeneratedMatsRoot = "Assets/_Project/Generated/Materials";
+        private const string RegistryAssetPath = "Assets/Resources/ModelRegistry.asset";
 
         [MenuItem("Life as Mahasiswa/1. Setup Main Scene & Android Settings")]
         public static void SetupMainSceneAndAndroid()
@@ -22,7 +27,7 @@ namespace LifeAsMahasiswa.Editor
             ConfigureVisualAssetsForBuild();
             EnsureSceneAndSettings(true);
             AssetDatabase.Refresh();
-            Debug.Log("[Life as Mahasiswa] Scene MainGame.unity & pengaturan Android (IL2CPP + ARM64 + AAB) siap! Tekan Play untuk mencoba.");
+            Debug.Log("[Life as Mahasiswa] Scene MainGame.unity, baked 3D prefabs & pengaturan Android (IL2CPP + ARM64 + AAB) siap!");
         }
 
         [MenuItem("Life as Mahasiswa/2. Build Android AAB (Play Store)")]
@@ -119,12 +124,317 @@ namespace LifeAsMahasiswa.Editor
 
         private static void ConfigureVisualAssetsForBuild()
         {
+            PlayerSettings.colorSpace = ColorSpace.Linear;
+
             ConfigureSpritesInFolder("Assets/Resources/UI");
             ConfigureTexturesInFolder("Assets/Resources/Textures", TextureWrapMode.Repeat);
             ConfigureTexturesInFolder("Assets/Resources/Signs", TextureWrapMode.Clamp);
             IncludeRuntimeShaders();
             EnsureReferenceMaterials();
+            BakeGlbModelsToNativePrefabsAndRegistry();
+            AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
+        }
+
+        /// <summary>
+        /// Converts every glTFast-imported .glb under Assets/_Project/Art/Models into a native Unity .prefab
+        /// using native Standard shader .mat assets and registers them directly into Assets/Resources/ModelRegistry.asset.
+        /// Guarantees zero Resources.Load failures, zero pink shaders, and fails the build loudly if models fail to bake.
+        /// </summary>
+        private static void BakeGlbModelsToNativePrefabsAndRegistry()
+        {
+            if (!Directory.Exists(ArtModelsRoot))
+            {
+                throw new Exception("[Life as Mahasiswa] FATAL: Art models folder missing: " + ArtModelsRoot);
+            }
+
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+            if (!Directory.Exists(GeneratedPrefabsRoot)) Directory.CreateDirectory(GeneratedPrefabsRoot);
+            if (!Directory.Exists(GeneratedMatsRoot)) Directory.CreateDirectory(GeneratedMatsRoot);
+            if (!Directory.Exists("Assets/Resources")) Directory.CreateDirectory("Assets/Resources");
+
+            Shader stdShader = Shader.Find("Standard");
+            if (stdShader == null)
+            {
+                throw new Exception("[Life as Mahasiswa] FATAL: Unity Standard shader not found!");
+            }
+
+            string[] glbFiles = Directory.GetFiles(ArtModelsRoot, "*.glb", SearchOption.AllDirectories);
+            Array.Sort(glbFiles, StringComparer.OrdinalIgnoreCase);
+
+            ModelRegistry registry = AssetDatabase.LoadAssetAtPath<ModelRegistry>(RegistryAssetPath);
+            if (registry == null)
+            {
+                registry = ScriptableObject.CreateInstance<ModelRegistry>();
+                AssetDatabase.CreateAsset(registry, RegistryAssetPath);
+            }
+            registry.entries.Clear();
+
+            Dictionary<string, Material> convertedMatCache = new Dictionary<string, Material>();
+            int bakedCount = 0;
+            int failedCount = 0;
+            int totalRenderers = 0;
+
+            for (int i = 0; i < glbFiles.Length; i++)
+            {
+                string assetPath = glbFiles[i].Replace('\\', '/');
+                int idx = assetPath.IndexOf(ArtModelsRoot, StringComparison.OrdinalIgnoreCase);
+                if (idx >= 0) assetPath = assetPath.Substring(idx);
+
+                string relKey = assetPath.Substring(ArtModelsRoot.Length + 1);
+                if (relKey.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
+                {
+                    relKey = relKey.Substring(0, relKey.Length - 4);
+                }
+
+                GameObject srcGo = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+                if (srcGo == null)
+                {
+                    // Force reimport once in case CI started fresh
+                    AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+                    srcGo = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+                }
+
+                if (srcGo == null)
+                {
+                    UnityEngine.Object[] allSubs = AssetDatabase.LoadAllAssetsAtPath(assetPath);
+                    if (allSubs != null)
+                    {
+                        for (int s = 0; s < allSubs.Length; s++)
+                        {
+                            if (allSubs[s] is GameObject subGo && subGo.transform.parent == null)
+                            {
+                                srcGo = subGo;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if (srcGo == null)
+                {
+                    AssetImporter imp = AssetImporter.GetAtPath(assetPath);
+                    Debug.LogError("[ModelBaker] FAILED to load GameObject from " + assetPath + " (importer=" + (imp != null ? imp.GetType().FullName : "null") + ")");
+                    failedCount++;
+                    continue;
+                }
+
+                GameObject instance = UnityEngine.Object.Instantiate(srcGo);
+                instance.name = Path.GetFileNameWithoutExtension(assetPath);
+
+                Renderer[] renderers = instance.GetComponentsInChildren<Renderer>(true);
+                totalRenderers += renderers.Length;
+                string safeModelPrefix = relKey.Replace('/', '_').Replace(' ', '_');
+
+                for (int r = 0; r < renderers.Length; r++)
+                {
+                    Renderer rend = renderers[r];
+                    Material[] srcMats = rend.sharedMaterials;
+                    if (srcMats == null || srcMats.Length == 0) continue;
+
+                    Material[] nativeMats = new Material[srcMats.Length];
+                    for (int m = 0; m < srcMats.Length; m++)
+                    {
+                        Material sm = srcMats[m];
+                        nativeMats[m] = ConvertToNativeStandardMaterial(sm, safeModelPrefix, m, stdShader, convertedMatCache);
+                    }
+                    rend.sharedMaterials = nativeMats;
+                }
+
+                string prefabPath = GeneratedPrefabsRoot + "/" + relKey + ".prefab";
+                string prefabDir = Path.GetDirectoryName(prefabPath);
+                if (!string.IsNullOrEmpty(prefabDir) && !Directory.Exists(prefabDir))
+                {
+                    Directory.CreateDirectory(prefabDir);
+                }
+
+                GameObject savedPrefab = PrefabUtility.SaveAsPrefabAsset(instance, prefabPath);
+                UnityEngine.Object.DestroyImmediate(instance);
+
+                if (savedPrefab == null)
+                {
+                    Debug.LogError("[ModelBaker] Failed to save prefab: " + prefabPath);
+                    failedCount++;
+                    continue;
+                }
+
+                registry.entries.Add(new ModelRegistryEntry
+                {
+                    key = relKey,
+                    prefab = savedPrefab
+                });
+                bakedCount++;
+            }
+
+            EditorUtility.SetDirty(registry);
+            AssetDatabase.SaveAssets();
+
+            Debug.Log("[Life as Mahasiswa] ModelBaker DONE: baked=" + bakedCount + "/" + glbFiles.Length +
+                      ", failed=" + failedCount + ", nativeMats=" + convertedMatCache.Count + ", totalRenderers=" + totalRenderers);
+
+            if (bakedCount < 55 || failedCount > 0 || totalRenderers == 0)
+            {
+                throw new Exception("[Life as Mahasiswa] FATAL: Model baking verification failed (baked=" + bakedCount +
+                                    ", failed=" + failedCount + ", renderers=" + totalRenderers + "). Aborting to prevent cube fallback APK!");
+            }
+        }
+
+        private static Material ConvertToNativeStandardMaterial(
+            Material srcMat,
+            string modelPrefix,
+            int slotIndex,
+            Shader stdShader,
+            Dictionary<string, Material> cache)
+        {
+            Color col = Color.white;
+            Texture baseTex = null;
+            Vector2 texScale = Vector2.one;
+            Vector2 texOffset = Vector2.zero;
+            Texture normalTex = null;
+            float metallic = 0.04f;
+            float smoothness = 0.22f;
+            bool isTransparent = false;
+            string matRawName = srcMat != null && !string.IsNullOrEmpty(srcMat.name) ? srcMat.name : ("mat_" + slotIndex);
+
+            if (srcMat != null)
+            {
+                if (srcMat.HasProperty("baseColorFactor")) col = srcMat.GetColor("baseColorFactor");
+                else if (srcMat.HasProperty("_BaseColorFactor")) col = srcMat.GetColor("_BaseColorFactor");
+                else if (srcMat.HasProperty("_BaseColor")) col = srcMat.GetColor("_BaseColor");
+                else if (srcMat.HasProperty("_Color")) col = srcMat.GetColor("_Color");
+
+                if (srcMat.HasProperty("baseColorTexture"))
+                {
+                    baseTex = srcMat.GetTexture("baseColorTexture");
+                    texScale = srcMat.GetTextureScale("baseColorTexture");
+                    texOffset = srcMat.GetTextureOffset("baseColorTexture");
+                }
+                else if (srcMat.HasProperty("_BaseColorTexture"))
+                {
+                    baseTex = srcMat.GetTexture("_BaseColorTexture");
+                    texScale = srcMat.GetTextureScale("_BaseColorTexture");
+                    texOffset = srcMat.GetTextureOffset("_BaseColorTexture");
+                }
+                else if (srcMat.HasProperty("_BaseMap"))
+                {
+                    baseTex = srcMat.GetTexture("_BaseMap");
+                    texScale = srcMat.GetTextureScale("_BaseMap");
+                    texOffset = srcMat.GetTextureOffset("_BaseMap");
+                }
+                else if (srcMat.HasProperty("_MainTex"))
+                {
+                    baseTex = srcMat.GetTexture("_MainTex");
+                    texScale = srcMat.GetTextureScale("_MainTex");
+                    texOffset = srcMat.GetTextureOffset("_MainTex");
+                }
+                else
+                {
+                    baseTex = srcMat.mainTexture;
+                }
+
+                if (srcMat.HasProperty("normalTexture")) normalTex = srcMat.GetTexture("normalTexture");
+                else if (srcMat.HasProperty("_BumpMap")) normalTex = srcMat.GetTexture("_BumpMap");
+
+                if (srcMat.HasProperty("metallicFactor")) metallic = Mathf.Clamp01(srcMat.GetFloat("metallicFactor"));
+                else if (srcMat.HasProperty("_Metallic")) metallic = Mathf.Clamp01(srcMat.GetFloat("_Metallic"));
+
+                if (srcMat.HasProperty("roughnessFactor"))
+                {
+                    float rough = Mathf.Clamp01(srcMat.GetFloat("roughnessFactor"));
+                    smoothness = Mathf.Clamp(1f - rough, 0.08f, 0.55f);
+                }
+                else if (srcMat.HasProperty("_Glossiness"))
+                {
+                    smoothness = Mathf.Clamp(srcMat.GetFloat("_Glossiness"), 0.08f, 0.55f);
+                }
+
+                isTransparent = col.a < 0.96f || srcMat.renderQueue >= 2900;
+            }
+
+            if (texScale == Vector2.zero) texScale = Vector2.one;
+
+            string safeMatName = SanitizeFileName(modelPrefix + "_" + matRawName + "_" + slotIndex);
+            string cacheKey = safeMatName;
+            if (cache.TryGetValue(cacheKey, out Material existing) && existing != null)
+            {
+                return existing;
+            }
+
+            string matPath = GeneratedMatsRoot + "/" + safeMatName + ".mat";
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (mat == null)
+            {
+                mat = new Material(stdShader);
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            else
+            {
+                mat.shader = stdShader;
+            }
+
+            mat.color = col;
+            if (baseTex != null && AssetDatabase.Contains(baseTex))
+            {
+                mat.mainTexture = baseTex;
+                mat.mainTextureScale = texScale;
+                mat.mainTextureOffset = texOffset;
+            }
+            else
+            {
+                mat.mainTexture = null;
+            }
+
+            mat.SetFloat("_Metallic", metallic);
+            mat.SetFloat("_Glossiness", smoothness);
+
+            if (normalTex != null && AssetDatabase.Contains(normalTex))
+            {
+                mat.SetTexture("_BumpMap", normalTex);
+                mat.EnableKeyword("_NORMALMAP");
+            }
+            else
+            {
+                mat.SetTexture("_BumpMap", null);
+                mat.DisableKeyword("_NORMALMAP");
+            }
+
+            if (isTransparent)
+            {
+                mat.SetFloat("_Mode", 3f);
+                mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                mat.SetInt("_ZWrite", 0);
+                mat.DisableKeyword("_ALPHATEST_ON");
+                mat.EnableKeyword("_ALPHABLEND_ON");
+                mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                mat.renderQueue = 3000;
+            }
+            else
+            {
+                mat.SetFloat("_Mode", 0f);
+                mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
+                mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.Zero);
+                mat.SetInt("_ZWrite", 1);
+                mat.DisableKeyword("_ALPHATEST_ON");
+                mat.DisableKeyword("_ALPHABLEND_ON");
+                mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                mat.renderQueue = -1;
+            }
+
+            EditorUtility.SetDirty(mat);
+            cache[cacheKey] = mat;
+            return mat;
+        }
+
+        private static string SanitizeFileName(string raw)
+        {
+            char[] invalid = Path.GetInvalidFileNameChars();
+            string s = raw;
+            for (int i = 0; i < invalid.Length; i++) s = s.Replace(invalid[i], '_');
+            s = s.Replace(' ', '_').Replace('.', '_').Replace(':', '_');
+            if (s.Length > 72) s = s.Substring(0, 72);
+            return s;
         }
 
         private static void ConfigureSpritesInFolder(string folder)
@@ -173,11 +483,25 @@ namespace LifeAsMahasiswa.Editor
                 TextureImporter imp = AssetImporter.GetAtPath(path) as TextureImporter;
                 if (imp == null) continue;
 
+                bool changed = false;
+                bool isNormal = path.EndsWith("_normal.png", StringComparison.OrdinalIgnoreCase);
+
+                if (isNormal && imp.textureType != TextureImporterType.NormalMap)
+                {
+                    imp.textureType = TextureImporterType.NormalMap;
+                    changed = true;
+                }
                 if (imp.wrapMode != wrap)
                 {
                     imp.wrapMode = wrap;
-                    imp.SaveAndReimport();
+                    changed = true;
                 }
+                if (imp.anisoLevel < 4)
+                {
+                    imp.anisoLevel = 4;
+                    changed = true;
+                }
+                if (changed) imp.SaveAndReimport();
             }
         }
 
@@ -202,7 +526,8 @@ namespace LifeAsMahasiswa.Editor
                 "Unlit/Texture",
                 "Unlit/Color",
                 "Skybox/Procedural",
-                "Sprites/Default"
+                "Sprites/Default",
+                "GUI/Text Shader"
             };
 
             for (int i = 0; i < wantedShaders.Length; i++)
@@ -235,6 +560,17 @@ namespace LifeAsMahasiswa.Editor
                 Material op = new Material(std);
                 op.color = Color.white;
                 AssetDatabase.CreateAsset(op, opaquePath);
+            }
+
+            string bumpPath = matDir + "/StandardBumpRef.mat";
+            if (!File.Exists(bumpPath))
+            {
+                Material bp = new Material(std);
+                bp.color = Color.white;
+                Texture2D normalRef = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Textures/tex_sidewalk_normal.png");
+                if (normalRef != null) bp.SetTexture("_BumpMap", normalRef);
+                bp.EnableKeyword("_NORMALMAP");
+                AssetDatabase.CreateAsset(bp, bumpPath);
             }
 
             string transPath = matDir + "/StandardTransRef.mat";
@@ -300,8 +636,9 @@ namespace LifeAsMahasiswa.Editor
             PlayerSettings.companyName = "JogjaIndieStudio";
             PlayerSettings.productName = "Life as Mahasiswa";
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.jogjaindie.lifeasmahasiswa");
-            PlayerSettings.bundleVersion = "1.1.0";
-            PlayerSettings.Android.bundleVersionCode = 2;
+            PlayerSettings.bundleVersion = "1.2.0";
+            PlayerSettings.Android.bundleVersionCode = 3;
+            PlayerSettings.colorSpace = ColorSpace.Linear;
 
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
             PlayerSettings.allowedAutorotateToLandscapeLeft = true;

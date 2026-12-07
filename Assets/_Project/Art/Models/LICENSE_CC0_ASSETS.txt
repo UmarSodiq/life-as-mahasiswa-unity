@@ -1,0 +1,7 @@
+3D Asset Licenses — Life as Mahasiswa (Unity Edition)
+
+All 3D models in this folder are licensed under Creative Commons Zero (CC0 1.0 Universal — Public Domain):
+1. Quaternius (https://quaternius.com) — Modular Men, Modular Women, Buildings Pack 2 & 3, House Interior Pack, Street Pack, Nature Pack, Survival Pack (mirrored via trebeljahr/quaternius-showcase).
+2. Kenney (https://kenney.nl) — Furniture Kit, Car Kit, City Kit Commercial & Suburban, Mini Market (mirrored via shorepine/kenney).
+
+Commercial distribution on Google Play Store is explicitly permitted with zero royalties.
