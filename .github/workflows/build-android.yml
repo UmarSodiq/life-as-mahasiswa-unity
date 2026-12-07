@@ -26,14 +26,10 @@ jobs:
           lfs: true
 
       - name: Free disk space on runner
-        uses: jlumbroso/free-disk-space@v3
-        with:
-          tool-cache: false
-          android: false
-          dotnet: true
-          haskell: true
-          large-packages: true
-          docker-images: false
+        shell: bash
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          df -h
 
       - name: Cache Unity Library
         uses: actions/cache@v4
