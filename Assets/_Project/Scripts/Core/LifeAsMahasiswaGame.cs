@@ -213,25 +213,13 @@ namespace LifeAsMahasiswa.Core
 
         private void OnStateChanged()
         {
-            if (_state == null)
-            {
-                if (_player != null) _player.TickIdle(dt, false);
-                if (_world != null) _world.TickNpcIdle(dt, _mainCam);
-                if (_cameraCtrl != null) _cameraCtrl.HandleTouchAndMouseCamera(dt, true);
-                return;
-            }
+            if (_state == null) return;
             GameSimulation.SaveGameState(_state);
         }
 
         private void CycleSpeed()
         {
-            if (_state == null)
-            {
-                if (_player != null) _player.TickIdle(dt, false);
-                if (_world != null) _world.TickNpcIdle(dt, _mainCam);
-                if (_cameraCtrl != null) _cameraCtrl.HandleTouchAndMouseCamera(dt, true);
-                return;
-            }
+            if (_state == null) return;
             _audio.PlayClick();
             _timeMultiplier = _timeMultiplier == 1 ? 2 : (_timeMultiplier == 2 ? 0 : 1);
             _hud.ShowToast(_timeMultiplier == 0 ? "Waktu dijeda (Pause)" : ("Kecepatan waktu: " + _timeMultiplier + "x"), "info");
