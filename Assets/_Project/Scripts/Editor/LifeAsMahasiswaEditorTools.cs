@@ -117,13 +117,55 @@ namespace LifeAsMahasiswa.Editor
             }
             catch (Exception ex)
             {
+                WriteDiagnosticLine("FATAL EXCEPTION: " + ex);
                 Debug.LogException(ex);
                 EditorApplication.Exit(1);
             }
         }
 
+        private static void WriteDiagnosticLine(string line)
+        {
+            try
+            {
+                string diagDir = "build/Diagnostics";
+                if (!Directory.Exists(diagDir)) Directory.CreateDirectory(diagDir);
+                File.AppendAllText(Path.Combine(diagDir, "ModelBakerReport.txt"), line + "\n");
+            }
+            catch { }
+        }
+
+        private static void EnsureAssetFolder(string assetFolderPath)
+        {
+            if (string.IsNullOrEmpty(assetFolderPath)) return;
+            string norm = assetFolderPath.Replace('\\', '/').TrimEnd('/');
+            if (AssetDatabase.IsValidFolder(norm)) return;
+
+            string[] parts = norm.Split('/');
+            if (parts.Length < 2 || !string.Equals(parts[0], "Assets", StringComparison.OrdinalIgnoreCase)) return;
+
+            string current = "Assets";
+            for (int i = 1; i < parts.Length; i++)
+            {
+                string next = current + "/" + parts[i];
+                if (!AssetDatabase.IsValidFolder(next))
+                {
+                    AssetDatabase.CreateFolder(current, parts[i]);
+                }
+                current = next;
+            }
+        }
+
         private static void ConfigureVisualAssetsForBuild()
         {
+            try
+            {
+                if (File.Exists("build/Diagnostics/ModelBakerReport.txt")) File.Delete("build/Diagnostics/ModelBakerReport.txt");
+            }
+            catch { }
+
+            WriteDiagnosticLine("=== Life as Mahasiswa Model Baker Diagnostics ===");
+            WriteDiagnosticLine("Unity: " + Application.unityVersion + " | Platform: " + EditorUserBuildSettings.activeBuildTarget);
+
             PlayerSettings.colorSpace = ColorSpace.Linear;
 
             ConfigureSpritesInFolder("Assets/Resources/UI");
@@ -150,9 +192,10 @@ namespace LifeAsMahasiswa.Editor
 
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
-            if (!Directory.Exists(GeneratedPrefabsRoot)) Directory.CreateDirectory(GeneratedPrefabsRoot);
-            if (!Directory.Exists(GeneratedMatsRoot)) Directory.CreateDirectory(GeneratedMatsRoot);
-            if (!Directory.Exists("Assets/Resources")) Directory.CreateDirectory("Assets/Resources");
+            EnsureAssetFolder("Assets/_Project/Generated");
+            EnsureAssetFolder(GeneratedPrefabsRoot);
+            EnsureAssetFolder(GeneratedMatsRoot);
+            EnsureAssetFolder("Assets/Resources");
 
             Shader stdShader = Shader.Find("Standard");
             if (stdShader == null)
@@ -162,6 +205,7 @@ namespace LifeAsMahasiswa.Editor
 
             string[] glbFiles = Directory.GetFiles(ArtModelsRoot, "*.glb", SearchOption.AllDirectories);
             Array.Sort(glbFiles, StringComparer.OrdinalIgnoreCase);
+            WriteDiagnosticLine("Found .glb files: " + glbFiles.Length);
 
             ModelRegistry registry = AssetDatabase.LoadAssetAtPath<ModelRegistry>(RegistryAssetPath);
             if (registry == null)
@@ -169,6 +213,7 @@ namespace LifeAsMahasiswa.Editor
                 registry = ScriptableObject.CreateInstance<ModelRegistry>();
                 AssetDatabase.CreateAsset(registry, RegistryAssetPath);
             }
+            if (registry.entries == null) registry.entries = new List<ModelRegistryEntry>();
             registry.entries.Clear();
 
             Dictionary<string, Material> convertedMatCache = new Dictionary<string, Material>();
@@ -191,7 +236,6 @@ namespace LifeAsMahasiswa.Editor
                 GameObject srcGo = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
                 if (srcGo == null)
                 {
-                    // Force reimport once in case CI started fresh
                     AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
                     srcGo = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
                 }
@@ -215,7 +259,9 @@ namespace LifeAsMahasiswa.Editor
                 if (srcGo == null)
                 {
                     AssetImporter imp = AssetImporter.GetAtPath(assetPath);
-                    Debug.LogError("[ModelBaker] FAILED to load GameObject from " + assetPath + " (importer=" + (imp != null ? imp.GetType().FullName : "null") + ")");
+                    string msg = "[ModelBaker] FAILED to load GameObject from " + assetPath + " (importer=" + (imp != null ? imp.GetType().FullName : "null") + ")";
+                    Debug.LogError(msg);
+                    WriteDiagnosticLine(msg);
                     failedCount++;
                     continue;
                 }
@@ -242,19 +288,29 @@ namespace LifeAsMahasiswa.Editor
                     rend.sharedMaterials = nativeMats;
                 }
 
+                AssetDatabase.SaveAssets();
+
                 string prefabPath = GeneratedPrefabsRoot + "/" + relKey + ".prefab";
                 string prefabDir = Path.GetDirectoryName(prefabPath);
-                if (!string.IsNullOrEmpty(prefabDir) && !Directory.Exists(prefabDir))
+                if (!string.IsNullOrEmpty(prefabDir))
                 {
-                    Directory.CreateDirectory(prefabDir);
+                    EnsureAssetFolder(prefabDir.Replace('\\', '/'));
                 }
 
-                GameObject savedPrefab = PrefabUtility.SaveAsPrefabAsset(instance, prefabPath);
+                GameObject savedPrefab = PrefabUtility.SaveAsPrefabAsset(instance, prefabPath, out bool prefabOk);
                 UnityEngine.Object.DestroyImmediate(instance);
+
+                if (savedPrefab == null && prefabOk)
+                {
+                    AssetDatabase.ImportAsset(prefabPath, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+                    savedPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+                }
 
                 if (savedPrefab == null)
                 {
-                    Debug.LogError("[ModelBaker] Failed to save prefab: " + prefabPath);
+                    string msg = "[ModelBaker] Failed to save prefab: " + prefabPath + " (prefabOk=" + prefabOk + ")";
+                    Debug.LogError(msg);
+                    WriteDiagnosticLine(msg);
                     failedCount++;
                     continue;
                 }
@@ -270,8 +326,10 @@ namespace LifeAsMahasiswa.Editor
             EditorUtility.SetDirty(registry);
             AssetDatabase.SaveAssets();
 
-            Debug.Log("[Life as Mahasiswa] ModelBaker DONE: baked=" + bakedCount + "/" + glbFiles.Length +
-                      ", failed=" + failedCount + ", nativeMats=" + convertedMatCache.Count + ", totalRenderers=" + totalRenderers);
+            string summary = "[Life as Mahasiswa] ModelBaker DONE: baked=" + bakedCount + "/" + glbFiles.Length +
+                             ", failed=" + failedCount + ", nativeMats=" + convertedMatCache.Count + ", totalRenderers=" + totalRenderers;
+            Debug.Log(summary);
+            WriteDiagnosticLine(summary);
 
             if (bakedCount < 55 || failedCount > 0 || totalRenderers == 0)
             {
@@ -327,10 +385,6 @@ namespace LifeAsMahasiswa.Editor
                     baseTex = srcMat.GetTexture("_MainTex");
                     texScale = srcMat.GetTextureScale("_MainTex");
                     texOffset = srcMat.GetTextureOffset("_MainTex");
-                }
-                else
-                {
-                    baseTex = srcMat.mainTexture;
                 }
 
                 if (srcMat.HasProperty("normalTexture")) normalTex = srcMat.GetTexture("normalTexture");
@@ -549,7 +603,8 @@ namespace LifeAsMahasiswa.Editor
         private static void EnsureReferenceMaterials()
         {
             string matDir = "Assets/Resources/Materials";
-            if (!Directory.Exists(matDir)) Directory.CreateDirectory(matDir);
+            EnsureAssetFolder("Assets/Resources");
+            EnsureAssetFolder(matDir);
 
             Shader std = Shader.Find("Standard");
             if (std == null) return;
@@ -610,9 +665,9 @@ namespace LifeAsMahasiswa.Editor
         private static void EnsureSceneAndSettings(bool buildAppBundle)
         {
             string sceneDir = Path.GetDirectoryName(ScenePath);
-            if (!string.IsNullOrEmpty(sceneDir) && !Directory.Exists(sceneDir))
+            if (!string.IsNullOrEmpty(sceneDir))
             {
-                Directory.CreateDirectory(sceneDir);
+                EnsureAssetFolder(sceneDir.Replace('\\', '/'));
             }
 
             if (!File.Exists(ScenePath))

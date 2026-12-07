@@ -95,3 +95,12 @@ jobs:
           name: LifeAsMahasiswa-Android-${{ inputs.build_format || 'apk' }}
           path: build/Android
           retention-days: 30
+
+      - name: Upload Model Baker Diagnostics (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BuildDiagnostics
+          path: build/Diagnostics
+          if-no-files-found: ignore
+          retention-days: 7
